@@ -1,3 +1,10 @@
+## 2026-12-26 — v1.1.0a4:流程圖修正與 CI 套件更新
+
+- v1.1.0a3 首次推上 GitHub,test(3.11、3.13)與 docker 三項工作成功。
+- README 流程圖在 GitHub 無法繪製:虛線標籤含句點(migrate.py)被視為語法;改用加引號的標籤,並以 Mermaid 實際繪製確認。
+- 新增 tests/test_readme.py(2 項),檢查流程圖標籤寫法與圖片路徑。
+- actions/checkout、setup-python、setup-node、upload-artifact 更新為 v7,處理 Node.js 20 停用提醒;執行結果以 CI 為準。
+
 ## 2026-12-26 — v1.1.0a3:使用者環境驗證與儀表板修正
 
 - 使用者環境(Windows,Docker 29.10.2)以 v1.1.0a2 驗證:pytest 61 通過 9 略過;範例分析 96 行、23 筆事件;api 與 db 健康檢查通過;/analyze 回應 200;重啟 API 後 P1 仍為 3 筆;備份還原演練四張資料表相符。

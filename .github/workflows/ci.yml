@@ -30,17 +30,17 @@ jobs:
       matrix:
         python-version: ["3.11", "3.13"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check out OSS Alarm Intelligence for the contract test
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: alaakita-code/oss-alarm-intelligence
           path: platform
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - run: pip install -r requirements-dev.txt
@@ -65,7 +65,7 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m lac migrate --from out/lac.db --to postgresql://
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: report-py${{ matrix.python-version }}
           path: out/
@@ -73,7 +73,7 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Create a throwaway database password
         run: echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" > .env
       - name: Build and start

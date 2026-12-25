@@ -6,7 +6,6 @@ Log 解析、嚴重度分類、告警去重與優先序工具，並可把結果�
 
 *Parses syslog, application and network-device logs, classifies severity, de-duplicates repeated alerts into events, ranks them by priority, and exports the result as CSV, JSON, an HTML report, and an alarm file that the OSS Alarm Intelligence platform can import.*
 
-> 徽章指向 `alaakita-code/log-alert-classifier`。此 repo 名稱與首次工作流程執行結果待確認；repo 建立並完成第一次執行前，徽章不會顯示狀態。
 
 ## Problem Statement｜解決的問題
 
@@ -29,15 +28,15 @@ flowchart LR
   C[網路設備 log] --> P
   P[解析<br>parsers.py] --> K[分類 → 去重聚合 → 優先序 → 輔助說明<br>pipeline.py]
   R[(config/rules.yaml)] --> K
-  K -. 規則未命中且達 WARNING .-> L[遮蔽 → LLM API → 回應驗證<br>classifier.py]
-  L -. 類別建議 .-> O1
-  L -. 類別建議 .-> O2
+  K -.->|"規則未命中且達 WARNING"| L[遮蔽 → LLM API → 回應驗證<br>classifier.py]
+  L -.->|"類別建議"| O1
+  L -.->|"類別建議"| O2
   D[(data/eval/labels.csv)] --> V[準確率評測<br>evaluate.py]
   K --> O1[events.csv／events.json]
   K --> O2[report.html]
   K --> O3[(SQLite 或 PostgreSQL<br>store.py)]
-  O3 -. 搬遷並逐表核對<br>migrate.py .-> PG[(PostgreSQL)]
-  PG -. backup_drill.sh .-> BK[備份檔與還原演練]
+  O3 -.->|"搬遷並逐表核對<br>migrate.py"| PG[(PostgreSQL)]
+  PG -.->|"backup_drill.sh"| BK[備份檔與還原演練]
   K --> O4[alarm_export_NNN.csv]
   O4 --> X[OSS Alarm Intelligence<br>POST /api/alarms/import]
   X --> Y[站點關聯、根因規則、Incident]
@@ -274,6 +273,7 @@ pytest --html=out/pytest-report.html --self-contained-html   # HTML 測試報告
 | `test_end_to_end.py` | 5 | 命令列完整流程、各輸出檔一致性、SQLite、輸出不含機敏值 |
 | `test_bridge.py` | 6 | 匯出合約、5000 筆拆檔、`push` 請求格式、平台合約測試 |
 | `test_api.py` | 1 | API 完整流程 |
+| `test_readme.py` | 2 | README 流程圖語法與圖片路徑 |
 | `test_dashboard_view.py` | 3 | 儀表板欄位名稱、順序與圖表規格 |
 | `test_store.py` | 17 | 儲存、篩選、失敗回復、特殊字元、搬遷核對；8 項分別對 SQLite 與 PostgreSQL 執行，1 項與資料庫種類無關 |
 | `test_classifier.py` | 19 | LLM 請求、遮蔽、分批、重試、回應驗證、錯誤隔離、金鑰不外洩、評測計算（以本機模擬伺服器執行） |
@@ -290,6 +290,8 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py
 PostgreSQL 測試需設定 `LAC_TEST_PG=postgresql://` 與 `PG*` 連線變數，未設定時略過；每項測試使用獨立 schema。
 
 使用者環境測試結果（v1.1.0a2，Windows，未設定 `OSS_ALARM_REPO` 與 `LAC_TEST_PG`）：70 個案例中 61 個通過、9 個略過，`test_api.py` 已執行並通過。
+
+v1.1.0a4 測試結果（Python 3.13，建置環境，未設定 `LAC_TEST_PG`）：75 個案例中 66 個通過、9 個略過；略過項目與 v1.1.0a3 相同。
 
 v1.1.0a3 測試結果（Python 3.13，建置環境，未設定 `LAC_TEST_PG`）：73 個案例中 64 個通過、9 個略過；略過者為 8 項 PostgreSQL 測試與 `test_api.py`。資料庫與 API 程式與 v1.1.0a2 相同。
 
@@ -316,17 +318,17 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 | FastAPI 服務與 `tests/test_api.py` | 已驗證 | 使用者環境，v1.1.0a2；測試通過，容器內 `/analyze`、`/events` 回應正常 |
 | Streamlit 儀表板 | 已驗證 | 使用者環境，v1.1.0a3，桌機寬度；手機寬度待確認 |
 | Docker 映像與 docker compose | 已驗證 | 使用者環境，v1.1.0a2；三項服務啟動，api 與 db 健康檢查通過 |
-| GitHub Actions 工作流程 | 待確認 | 未在 GitHub 上執行 |
+| GitHub Actions 工作流程 | 已驗證 | v1.1.0a3 首次執行，test（3.11、3.13）與 docker 三項工作成功；v1.1.0a4 更新 actions 版本後的結果以頂端徽章為準 |
 | 覆蓋率與 HTML 測試報告 | 待確認 | 建置環境未安裝 pytest-cov 與 pytest-html |
 | Ollama 改寫說明 | 待確認 | 未連線實測；失敗時的保留行為為程式設計，未以實際模型驗證 |
 | PostgreSQL：SQL、交易、搬遷核對 | 已驗證 | PostgreSQL 16，經 libpq 轉接程式執行 |
-| PostgreSQL：`psycopg` 驅動 | 已驗證 | 使用者環境，v1.1.0a2；API 寫入後重啟，資料仍可查詢。`psycopg` 執行 `test_store.py` 待 CI 確認 |
+| PostgreSQL：`psycopg` 驅動 | 已驗證 | 使用者環境，v1.1.0a2；API 寫入後重啟，資料仍可查詢。GitHub Actions 的搬遷步驟亦通過；`test_store.py` 於 CI 的通過筆數待確認 |
 | 備份與還原演練腳本 | 已驗證 | 建置環境與使用者環境容器內皆通過 |
 | `docker-compose.yml` 語法 | 已驗證 | 實際啟動亦已驗證，見上列 |
 | LLM 類別建議：請求、重試、驗證、錯誤隔離 | 已驗證 | 以本機模擬伺服器執行 |
 | LLM 類別建議：真實 Gemini API | 待確認 | 尚未在使用者環境中執行（NOT RUN）；請求欄位依官方文件撰寫 |
 | LLM 準確率 | 待確認 | 需真實 API 與完成人工覆核的標註資料 |
-| Python 3.11、3.12 | 待確認 | 僅在 3.13 執行；工作流程會在 3.11 與 3.13 執行 |
+| Python 3.11、3.12 | 3.11 已驗證；3.12 待確認 | 3.11 與 3.13 由 GitHub Actions 執行 |
 
 ## CI/CD
 
@@ -345,7 +347,7 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 
 本專案沒有部署步驟（CD）：交付形式為命令列工具與容器映像定義，未設定自動發布。
 
-工作流程尚未在 GitHub 上執行，狀態為待確認；執行徽章位於本文件頂端。
+工作流程已於 2026-12-26 首次執行，三項工作皆成功；執行徽章位於本文件頂端。
 
 ## Results｜成果
 
