@@ -110,6 +110,13 @@ def test_failures_are_reported_without_token(export, capsys, status, body, expec
     assert expected in captured.err and TOKEN not in captured.err + captured.out
 
 
+def test_short_token_does_not_corrupt_the_reply(export, monkeypatch):
+    monkeypatch.setenv(bridge.TOKEN_ENV, "t")
+    with serve(200, {**OK, "warnings": ["note t"]}) as (url, _):
+        result = bridge.push_file(url, export)
+    assert result["imported"] == 1 and "t" not in result["warnings"][0]
+
+
 def test_connection_failure_is_reported(export, capsys):
     with serve() as (url, _):
         pass

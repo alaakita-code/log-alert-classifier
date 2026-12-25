@@ -103,7 +103,7 @@ flowchart LR
 2. 以命令列送出。先設定環境變數 `OSS_INGEST_TOKEN`，輸入內容不會顯示，也不會留在指令紀錄：
 
 ```powershell
-# Windows PowerShell（NOT RUN：尚未在使用者環境中執行）
+# Windows PowerShell
 $env:OSS_INGEST_TOKEN = [System.Net.NetworkCredential]::new("", (Read-Host "Token" -AsSecureString)).Password
 ```
 
@@ -190,6 +190,10 @@ Streamlit 儀表板（v1.1.0a3，內建模擬 log）：
 ![儀表板：統計與圖表](docs/images/dashboard-overview.png)
 
 ![儀表板：優先處理清單](docs/images/dashboard-priority-list.png)
+
+匯入 OSS Alarm Intelligence 後的事件（截圖為平台 v1.4.4 本機執行，模擬資料；正式網站於 2026-12-26 匯入同一批資料，歸類結果相同）：同站點的傳輸中斷、小區離線與登入失敗共 5 筆歸為一個事件，根因候選為傳輸中斷。
+
+![平台事件：TPE-A03 的 5 筆告警歸為一個事件](docs/images/platform-incident.png)
 
 ### API 端點
 
@@ -303,13 +307,13 @@ pytest --cov=lac --cov-report=term-missing         # 覆蓋率
 pytest --html=out/pytest-report.html --self-contained-html   # HTML 測試報告
 ```
 
-### 目前結果（v1.1.0a9，共 120 個案例）
+### 目前結果（v1.1.0a10，共 121 個案例）
 
 | 環境 | 通過 | 略過 | 失敗 |
 |---|---:|---:|---:|
-| 建置環境（Linux，Python 3.13） | 111 | 9 | 0 |
-| 使用者環境（Windows） | 待確認 | 待確認 | 0 |
-| GitHub Actions（Python 3.11、3.13、Docker） | 待確認 | 待確認 | 0 |
+| 建置環境（Linux，Python 3.13） | 112 | 9 | 0 |
+| 使用者環境（Windows） | 待確認 | 待確認 | 待確認 |
+| GitHub Actions（Python 3.11、3.13、Docker） | 待確認 | 待確認 | 待確認 |
 
 略過的項目需要額外環境，不影響其他測試：
 
@@ -335,7 +339,7 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 | `test_pipeline.py` | 14 | 分類、去重時間窗邊界（299／300／301 秒）、優先序計分、規則檔檢查 |
 | `test_end_to_end.py` | 5 | 命令列完整流程、各輸出檔一致性、SQLite、輸出不含機敏值 |
 | `test_bridge.py` | 6 | 匯出合約、5000 筆與 2 MB 拆檔、平台合約測試 |
-| `test_push.py` | 26 | Token 傳送與檢查、HTTPS 限制、不跟隨重新導向、錯誤回報不含 Token、筆數核對、對平台實際程式的端對端測試 |
+| `test_push.py` | 27 | Token 傳送與檢查、HTTPS 限制、不跟隨重新導向、錯誤回報不含 Token、筆數核對、對平台實際程式的端對端測試 |
 | `test_review.py` | 16 | 待處理清單、抽查、匯入檢查、累積門檻、觀察與自動分類、停用、5G 斷線事件 |
 | `test_api.py` | 1 | API 完整流程 |
 | `test_readme.py` | 2 | README 流程圖語法與圖片路徑 |
@@ -347,7 +351,6 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 
 | 項目 | 狀態 |
 |---|---|
-| 對正式平台送出 | 未執行；資料無法由介面刪除 |
 | 以真實 Gemini API 執行 `analyze` | 尚未在使用者環境中執行（NOT RUN） |
 | 人工判斷的累積門檻 | 尚無實際累積資料可校正 |
 | Ollama 改寫說明 | 未以實際模型執行 |
@@ -386,9 +389,9 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 | 去重效果 | 94 行聚合為 23 筆事件，需檢視的項目減少約 76% |
 | 單一事件最大聚合數 | 20 行併為 1 筆（登入失敗） |
 | 優先級分布 | P1 3 筆、P2 4 筆、P3 8 筆、P4 8 筆 |
-| 平台匯入 | 匯出 16 筆，平台正規化程式全數接受，0 筆錯誤 |
+| 平台匯入 | 正式網站：送出 16 筆，匯入 16 筆，0 筆錯誤（2026-12-26） |
 | 平台根因命中 | 4 條平台規則命中（R-TX-001、R-PWR-001、R-HW-001、R-CELL-001） |
-| 平台關聯 | TPE-A03 的 5 筆事件併為 1 個 Incident，根因判定為傳輸中斷 |
+| 平台關聯 | 正式網站：TPE-A03 的 5 筆告警併為 1 個事件，根因候選為傳輸中斷，與本機結果一致 |
 | 破壞測試 | 2 項（規則文字改名、去重時間窗改為 1 秒）均被測試攔下 |
 | 機敏值 | 模擬 log 中 2 處機敏值，在 6 個輸出檔（含資料庫）中出現 0 次 |
 

@@ -183,7 +183,11 @@ def push_file(url: str, path: Path, timeout: int = 30) -> dict:
         reason = getattr(exc, "reason", exc)
         raise PushError(f"連線失敗（{type(reason).__name__}）。平台可能已收到資料；"
                         "以同一檔案重送不會重複新增") from None
-    return _summarise(json.loads(json.dumps(_parse_reply(raw)).replace(token, "****")), sent)
+    result = _summarise(_parse_reply(raw), sent)
+    # 只遮蔽要顯示的文字，不改動回應結構
+    for key in ("reasons", "warnings"):
+        result[key] = [str(text).replace(token, "****") for text in result[key]]
+    return result
 
 
 def _parse_reply(raw: bytes) -> dict:
