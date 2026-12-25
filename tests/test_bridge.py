@@ -1,7 +1,5 @@
 import json
 import subprocess
-import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from lac import bridge
 from lac.samples import FILES
@@ -10,9 +8,11 @@ from lac.service import analyze_texts
 NODE_SCRIPT = r"""
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 const repo = process.argv[2];
-const { csvTextToObjects } = await import(repo + '/workers/lib/csv_parse.js');
-const { normalizeAlarmBatch } = await import(repo + '/workers/lib/normalize.js');
+const base = pathToFileURL(repo).href;
+const { csvTextToObjects } = await import(base + '/workers/lib/csv_parse.js');
+const { normalizeAlarmBatch } = await import(base + '/workers/lib/normalize.js');
 const engine = createRequire(import.meta.url)(repo + '/rules/rca_engine.js');
 const rows = csvTextToObjects(readFileSync(process.argv[3], 'utf8'));
 const result = normalizeAlarmBatch(rows);
@@ -51,39 +51,20 @@ def test_files_split_at_platform_batch_limit(cfg, tmp_path):
     assert first[0] == "site_id,description,severity,timestamp" and len(first) == 5001
 
 
+def test_files_split_at_platform_size_limit(cfg, tmp_path):
+    """中文訊息在 5000 筆以內就可能超過平台的 2 MB 上限。"""
+    base = dict(sample_events(cfg)[0], canonical="", sample_message="傳" * 200)
+    events = [dict(base, event_id=f"E{i:04d}", first_ts=i) for i in range(5000)]
+    manifest = bridge.write_files(events, cfg, tmp_path)
+    paths = sorted(tmp_path.glob("alarm_export_*.csv"))
+    assert len(paths) == len(manifest["files"]) == 2 and sum(f["rows"] for f in manifest["files"]) == 5000
+    assert all(p.stat().st_size <= 2 * 1024 * 1024 and b"\r" not in p.read_bytes() for p in paths)
+
+
 def test_nothing_to_export_writes_manifest_only(cfg, tmp_path):
     manifest = bridge.write_files([], cfg, tmp_path)
     assert manifest["exported_rows"] == 0 and manifest["files"] == []
     assert not list(tmp_path.glob("alarm_export_*.csv"))
-
-
-def test_push_sends_multipart_file_field(tmp_path):
-    seen = {}
-
-    class Handler(BaseHTTPRequestHandler):
-        def do_POST(self):
-            seen["path"] = self.path
-            seen["type"] = self.headers["Content-Type"]
-            seen["body"] = self.rfile.read(int(self.headers["Content-Length"]))
-            payload = json.dumps({"ok": True, "imported": 1}).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-
-        def log_message(self, *args):
-            pass
-
-    server = HTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.handle_request, daemon=True).start()
-    path = tmp_path / "alarm_export_001.csv"
-    path.write_text("site_id,description,severity,timestamp\nS1,x,major,2026-11-16T08:00:00+08:00\n", encoding="utf-8")
-    response = bridge.push_file(f"http://127.0.0.1:{server.server_port}/api/alarms/import", path)
-    server.server_close()
-    assert response == {"ok": True, "imported": 1} and seen["path"] == "/api/alarms/import"
-    assert seen["type"].startswith("multipart/form-data; boundary=")
-    assert b'name="file"; filename="alarm_export_001.csv"' in seen["body"] and b"S1,x,major" in seen["body"]
 
 
 def test_platform_accepts_export(cfg, tmp_path, platform_repo):
@@ -93,7 +74,7 @@ def test_platform_accepts_export(cfg, tmp_path, platform_repo):
     script = tmp_path / "contract.mjs"
     script.write_text(NODE_SCRIPT, encoding="utf-8")
     proc = subprocess.run(["node", str(script), str(platform_repo.resolve()), str(tmp_path / "alarm_export_001.csv")],
-                          capture_output=True, text=True, timeout=60)
+                          capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert proc.returncode == 0, proc.stderr
     got = json.loads(proc.stdout)
     expected, _ = bridge.build_rows(events, cfg)

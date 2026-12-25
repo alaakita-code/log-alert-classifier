@@ -38,7 +38,7 @@ flowchart LR
   O3 -.->|"搬遷並逐表核對<br>migrate.py"| PG[(PostgreSQL)]
   PG -.->|"backup_drill.sh"| BK[備份檔與還原演練]
   K --> O4[alarm_export_NNN.csv]
-  O4 --> X[OSS Alarm Intelligence<br>POST /api/alarms/import]
+  O4 -->|"push_file()，X-Ingest-Token"| X[OSS Alarm Intelligence<br>POST /api/alarms/import]
   X --> Y[站點關聯、根因規則、Incident]
   O3 --> F[FastAPI]
   K --> S[Streamlit 儀表板]
@@ -91,21 +91,51 @@ flowchart LR
 
 ### 與 OSS Alarm Intelligence 的銜接
 
-兩個專案各自獨立部署，以檔案合約銜接；本專案不修改平台程式。
+兩個專案各自獨立部署，以檔案合約銜接；本專案不修改平台程式。以下內容對應平台 v1.4.3。
 
 | 項目 | 內容 |
 |---|---|
 | 分工 | 本專案負責 log 到事件；平台負責同站點事件關聯、根因規則與 Incident 狀態管理 |
-| 合約 | CSV 欄位 `site_id`、`description`、`severity`、`timestamp`；單批上限 5000 筆，超過自動拆檔 |
+| 合約 | CSV 欄位 `site_id`、`description`、`severity`、`timestamp`；單批上限 5000 筆且檔案不超過 2 MB，超過任一項自動拆檔。時間一律帶時區 |
+| 驗證 | 標頭 `X-Ingest-Token`；`push` 從環境變數 `OSS_INGEST_TOKEN` 讀取 |
+| 筆數核對 | 送出筆數需等於平台回報的匯入加略過筆數，不符時視為失敗 |
 | 嚴重度對應 | CRITICAL→critical、ERROR→major、WARNING→warning；INFO 不匯出 |
 | 站點代碼 | 由 host 依 `site_id_pattern` 取出（`TPE-A03-RTR01` → `TPE-A03`）；不符合者以 host 本身為站點 |
 | 根因規則命中 | 事件規則的 `canonical` 文字對應平台 `rca_rules.yaml` 的比對樣式（Transmission、Power、Hardware、Cell） |
-| 重複匯入 | 相同 log 重新分析會得到相同的三個鍵值欄位，平台的重複檢查可辨識 |
+| 重複匯入 | 相同 log 重新分析會得到相同的三個鍵值欄位，平台的重複檢查可辨識。描述含聚合次數（例如 `x12`），同一份 log 後續增加內容而使次數改變時，該事件會視為新告警 |
 
 匯入方式二選一：
 
-1. 在平台的「CSV 匯入」分頁上傳 `alarm_export_001.csv`。
-2. 命令列送出：`python -m lac push --url https://<平台網域>/api/alarms/import --file out/alarm_export_001.csv`
+1. 在平台的「匯入」頁上傳 `alarm_export_001.csv`。
+2. 以命令列送出。先設定環境變數 `OSS_INGEST_TOKEN`，輸入內容不會顯示，也不會留在指令紀錄：
+
+```powershell
+# Windows PowerShell（NOT RUN：尚未在使用者環境中執行）
+$env:OSS_INGEST_TOKEN = [System.Net.NetworkCredential]::new("", (Read-Host "Token" -AsSecureString)).Password
+```
+
+```bash
+# macOS／Linux
+read -rs OSS_INGEST_TOKEN && export OSS_INGEST_TOKEN
+```
+
+```bash
+python -m lac push --url https://<平台網域>/api/alarms/import --file out/alarm_export_001.csv
+```
+
+`push` 的處理方式：
+
+| 情況 | 結果 |
+|---|---|
+| 未設定 Token，或含空白、換行、非英數符號 | 不送出，結束碼 1 |
+| 網址不是 `https://`（本機除外） | 不送出，結束碼 1 |
+| Token 錯誤 | 回報 HTTP 401，結束碼 1 |
+| 網址被重新導向 | 停止，不轉送 Token，結束碼 1 |
+| 連線中斷或逾時 | 平台可能已收到資料；以同一檔案重送不會重複新增 |
+| 有格式不符的列 | 列出前 5 筆原因，結束碼 1 |
+| 全部匯入或重複 | 顯示匯入與略過筆數，結束碼 0 |
+
+Token 不寫入輸出與錯誤訊息，也不接受以命令列參數提供。正式平台的資料無法由介面刪除，測試時請使用本機模擬後端。
 
 ### 專案結構
 
@@ -248,7 +278,7 @@ python -m lac analyze samples/*.log --ollama-model <本機模型名稱>
 
 ### 選用：LLM API 類別建議與評測
 
-金鑰由環境變數 `GEMINI_API_KEY` 提供，不得寫入程式碼、設定檔或指令紀錄。以下指令已用模擬伺服器測試；對真實 API 尚未在使用者環境中執行（NOT RUN）。
+金鑰由環境變數 `GEMINI_API_KEY` 提供，不得寫入程式碼、設定檔或指令紀錄。`evaluate --llm-model` 已於使用者環境以真實 API 執行（v1.1.0a5）；`analyze --llm-model` 只以模擬伺服器測試，對真實 API 尚未在使用者環境中執行（NOT RUN）。
 
 ```bash
 python -m lac evaluate                       # 只評測規則，不需金鑰
@@ -256,7 +286,7 @@ python -m lac evaluate --llm-model           # 規則、LLM、混合式三者比
 python -m lac analyze samples/*.log --llm-model
 ```
 
-`--llm-model` 後可接模型名稱，省略時採用 `gemini-3.5-flash-lite`。評測結果寫入 `out/evaluation.md` 與 `out/evaluation.json`。
+`--llm-model` 後可接模型名稱，省略時採用 `gemini-3.5-flash-lite`。評測結果寫入 `out/evaluation.md` 與 `out/evaluation.json`，再次執行會覆寫，需保留的結果請先另存。
 
 ## Testing｜測試
 
@@ -271,25 +301,28 @@ pytest --html=out/pytest-report.html --self-contained-html   # HTML 測試報告
 | `test_parsers.py` | 8 | 四種格式解析、嚴重度對應、無法解析的行、機敏值遮蔽 |
 | `test_pipeline.py` | 14 | 分類、去重時間窗邊界（299／300／301 秒）、優先序計分、規則檔檢查 |
 | `test_end_to_end.py` | 5 | 命令列完整流程、各輸出檔一致性、SQLite、輸出不含機敏值 |
-| `test_bridge.py` | 6 | 匯出合約、5000 筆拆檔、`push` 請求格式、平台合約測試 |
+| `test_bridge.py` | 6 | 匯出合約、5000 筆與 2 MB 拆檔、平台合約測試 |
+| `test_push.py` | 26 | Token 傳送與檢查、HTTPS 限制、不跟隨重新導向、錯誤回報不含 Token、筆數核對、對平台實際程式的端對端測試 |
 | `test_api.py` | 1 | API 完整流程 |
 | `test_readme.py` | 2 | README 流程圖語法與圖片路徑 |
 | `test_dashboard_view.py` | 3 | 儀表板欄位名稱、順序與圖表規格 |
 | `test_store.py` | 17 | 儲存、篩選、失敗回復、特殊字元、搬遷核對；8 項分別對 SQLite 與 PostgreSQL 執行，1 項與資料庫種類無關 |
 | `test_classifier.py` | 21 | LLM 請求、遮蔽、分批、重試、回應驗證、錯誤隔離、金鑰不外洩、評測計算（以本機模擬伺服器執行） |
 
-合約測試 `tests/test_bridge.py::test_platform_accepts_export` 會以平台 repo 內的 `csv_parse.js`、`normalize.js`、`rca_engine.js` 實際處理匯出檔。執行前設定平台 repo 的本機路徑：
+合約測試 `tests/test_bridge.py::test_platform_accepts_export` 會以平台 repo 內的 `csv_parse.js`、`normalize.js`、`rca_engine.js` 實際處理匯出檔。端對端測試 `tests/test_push.py::test_log_to_platform_incidents_end_to_end` 以 `tests/platform_server.mjs` 在本機啟動平台的 Worker 程式（SQLite 取代 D1），從 log 分析到平台歸類完整執行一次。兩者執行前設定平台 repo 的本機路徑：
 
 ```bash
 git clone https://github.com/alaakita-code/oss-alarm-intelligence ../oss-alarm-intelligence
-OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py
+OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_push.py
 ```
 
-未設定 `OSS_ALARM_REPO` 時該測試會略過，其餘測試不受影響。
+未設定 `OSS_ALARM_REPO` 時這兩項測試會略過，其餘測試不受影響。
 
 PostgreSQL 測試需設定 `LAC_TEST_PG=postgresql://` 與 `PG*` 連線變數，未設定時略過；每項測試使用獨立 schema。
 
 使用者環境測試結果（v1.1.0a2，Windows，未設定 `OSS_ALARM_REPO` 與 `LAC_TEST_PG`）：70 個案例中 61 個通過、9 個略過，`test_api.py` 已執行並通過。
+
+v1.1.0a6 測試結果（Python 3.13，建置環境，已設定 `OSS_ALARM_REPO`，未設定 `LAC_TEST_PG`）：103 個案例中 94 個通過、9 個略過；略過者為 8 項 PostgreSQL 測試與 `test_api.py`，相關程式未變更。
 
 v1.1.0a5 測試結果（Python 3.13，建置環境，未設定 `LAC_TEST_PG`）：77 個案例中 68 個通過、9 個略過；略過項目與 v1.1.0a3 相同。
 
@@ -312,11 +345,12 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 | 項目 | 狀態 | 備註 |
 |---|---|---|
 | 解析、分類、去重、優先序、輸出、SQLite | 已驗證 | pytest，Python 3.13 |
-| 平台合約（解析、正規化、根因規則、關聯） | 已驗證 | 以平台 repo 提交 `c7a69c3` 的程式實際執行 |
+| 平台合約（解析、正規化、根因規則、關聯） | 已驗證 | 以平台 v1.4.3（提交 `3eea8b4`）的程式實際執行；v1.1.0a5 以前依據提交 `c7a69c3` |
 | HTML 報告版面（390 與 1280 寬度） | 已驗證 | 無頭瀏覽器，無橫向捲動 |
-| `push` 指令的請求格式 | 已驗證 | 對本機測試伺服器送出 |
+| `push`：Token、重新導向、錯誤回報、筆數核對 | 已驗證 | 對本機測試伺服器送出 |
+| log 到平台事件的完整流程 | 已驗證 | 平台 v1.4.3 程式於本機執行；匯出 16 筆全數匯入，重送新增 0 筆，Token 錯誤時寫入 0 筆 |
 | `push` 對正式平台送出 | 待確認 | 未對已部署的平台執行，以免寫入測試資料 |
-| 已部署平台與 repo `c7a69c3` 是否一致 | 待確認 | 合約測試依據的是 repo 內容 |
+| 已部署平台與 repo 是否一致 | 已確認 | 平台 v1.4.3 已於 2026-12-26 部署，依 2026-12-26 交接紀錄；平台 repo 的 `STATE.md` 尚待更新。原列為提交 `c7a69c3`，待確認 |
 | FastAPI 服務與 `tests/test_api.py` | 已驗證 | 使用者環境，v1.1.0a2；測試通過，容器內 `/analyze`、`/events` 回應正常 |
 | Streamlit 儀表板 | 已驗證 | 使用者環境，v1.1.0a3，桌機寬度；手機寬度待確認 |
 | Docker 映像與 docker compose | 已驗證 | 使用者環境，v1.1.0a2；三項服務啟動，api 與 db 健康檢查通過 |
@@ -328,8 +362,9 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 | 備份與還原演練腳本 | 已驗證 | 建置環境與使用者環境容器內皆通過 |
 | `docker-compose.yml` 語法 | 已驗證 | 實際啟動亦已驗證，見上列 |
 | LLM 類別建議：請求、重試、驗證、錯誤隔離 | 已驗證 | 以本機模擬伺服器執行 |
-| LLM 類別建議：真實 Gemini API | 待確認 | 尚未在使用者環境中執行（NOT RUN）；請求欄位依官方文件撰寫 |
-| LLM 準確率 | 待確認 | 需真實 API 與完成人工覆核的標註資料 |
+| 真實 Gemini API：`evaluate` | 已驗證 | 使用者環境，v1.1.0a5；54 筆全部取得回覆 |
+| 真實 Gemini API：`analyze` | 待確認 | 尚未在使用者環境中執行（NOT RUN） |
+| LLM 準確率 | 暫定 | 已量測，見 Results；其餘 45 筆標註尚未人工覆核 |
 | Python 3.11、3.12 | 3.11 已驗證；3.12 待確認 | 3.11 與 3.13 由 GitHub Actions 執行 |
 
 ## CI/CD
@@ -339,7 +374,7 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 | 步驟 | 內容 |
 |---|---|
 | 測試矩陣 | Python 3.11 與 3.13 |
-| 合約測試 | 另外取出 `alaakita-code/oss-alarm-intelligence`，以其程式驗證匯出檔 |
+| 合約測試 | 另外取出 `alaakita-code/oss-alarm-intelligence`，以其程式驗證匯出檔，並執行 log 到平台事件的端對端測試 |
 | 測試與覆蓋率 | `pytest --cov=lac`，產生 `coverage.xml` 與 `pytest-report.html` |
 | 資料庫搬遷 | 將範例分析的 SQLite 搬到 PostgreSQL 並核對 |
 | Docker（獨立工作） | 建置並啟動全部服務、經 API 分析範例、重啟後確認資料仍在、執行備份還原演練 |
@@ -366,11 +401,37 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 | 平台匯入 | 匯出 16 筆，平台正規化程式全數接受，0 筆錯誤 |
 | 平台根因命中 | 4 條平台規則命中（R-TX-001、R-PWR-001、R-HW-001、R-CELL-001） |
 | 平台關聯 | TPE-A03 的 5 筆事件併為 1 個 Incident，根因判定為傳輸中斷 |
-| 自動化測試 | 34 個案例；33 個通過，1 個待確認 |
+| 自動化測試 | v1.1.0a6：103 個案例；94 個通過，9 個於建置環境略過（v1.0.0 為 34 個案例） |
 | 破壞測試 | 2 項（規則文字改名、去重時間窗改為 1 秒）均被測試攔下 |
 | 機敏值 | 模擬 log 中 2 處機敏值，在 6 個輸出檔（含資料庫）中出現 0 次 |
 
-### 分類準確率（v1.1.0a5）
+### 分類準確率（v1.1.0a5 量測，v1.1.0a6 記錄）
+
+| 方法 | 正確 | 準確率 | 95% 信賴區間 | 只計主要類別 |
+|---|---:|---:|---|---|
+| 規則 | 22／54 | 40.7% | 28.7%–54.0% | 38.9% |
+| LLM | 48／54 | 88.9% | 77.8%–94.8% | 待確認 |
+| 混合式（規則優先，未命中採 LLM） | 49／54 | 90.7% | 80.1%–96.0% | 待確認 |
+
+模型為 `gemini-3.5-flash-lite`，於使用者環境執行，54 筆全部取得回覆。信賴區間採 Wilson 法。數值為暫定，解讀時需注意：
+
+- 54 筆標註中 9 筆已人工覆核，其餘 45 筆為草稿。
+- 混合式與 LLM 只差 1 筆，不足以判定何者較準。混合式的差別在於 54 筆中有 16 筆由規則直接判定（15 筆正確），不需送往外部服務，結果也固定。
+- LLM 的「只計主要類別」數值保存在原始評測檔，尚未併入本文件。
+
+#### 混合式的 5 筆錯誤
+
+| id | 訊息 | 標註 | 判斷來源 | 標註覆核 | 分析 |
+|---|---|---|---|---|---|
+| L16 | RRU not responding on CPRI port 2 | hardware，並接受 environment、other | LLM | 已覆核 | 三個可接受類別皆未選中，屬 LLM 判斷錯誤 |
+| L28 | FATAL: remaining connection slots are reserved for superuser | database | LLM | 未覆核 | 資料庫連線數用盡，現象同時接近 capacity；標註是否只接受 database 需人工確認 |
+| L50 | System clock has been updated | other | LLM | 未覆核 | 可視為正常訊息或系統設定變動；需人工確認 |
+| L52 | power saving feature activated on cell 3 | other | LLM | 已覆核 | 標註備註已載明有歧義（正常訊息、變更或小區） |
+| L54 | user feedback form submitted: great board design failed to load image | other | 規則 | 未覆核 | 規則 `E-HW-001` 的 `board.*(fault\|fail)` 跨字比對到「board design failed」，誤判為 hardware |
+
+LLM 對前四筆實際選擇的類別待確認，需由原始評測檔取得。標註只依訊息現象覆核，不以 LLM 的答案為依據；若覆核後調整標註，新舊數值並列。L54 的規則未修改：依測試題調整規則會使評測失去意義，處理方式見 Future Improvements。
+
+### 分類準確率（v1.1.0a5，LLM 執行前的紀錄）
 
 | 方法 | 正確 | 準確率 | 只計主要類別 | 狀態 |
 |---|---|---|---|---|
@@ -400,6 +461,7 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 |---|---|
 | PostgreSQL | 已於 v1.1.0a2 實作。原記載：原始規劃為 SQLite／PostgreSQL，目前只實作 SQLite。資料存取集中在 `src/lac/store.py`，擴充時只需改這一個檔案，並以 Docker Compose 的 PostgreSQL 服務驗證 |
 | 環境類規則 | 溫度、濕度、淹水等告警目前無規則；新增時需以評測資料以外的樣本撰寫，避免規則遷就測試題 |
+| 硬體規則誤判 | `E-HW-001` 的 `board.*(fault\|fail)` 允許中間夾雜任意文字；收斂時需以評測資料以外的樣本撰寫與驗證 |
 | 規則單一來源 | 事件規則的 `canonical` 與平台 `rca_rules.yaml` 目前靠合約測試保持一致；可改由同一份規則檔產生兩邊設定 |
 | 即時接收 | 目前為檔案批次分析；可加入 syslog UDP／TCP 接收與增量去重 |
 | 去重跨批次 | 去重狀態目前只在單次分析內；可把開啟中的事件存入資料庫，跨批次延續時間窗 |

@@ -94,5 +94,6 @@ event_rules:
 # 銜接 OSS Alarm Intelligence 的匯出設定
 bridge:
   min_level: WARNING               # 低於此嚴重度的事件不匯出
-  max_rows_per_file: 5000          # 平台單批上限
+  max_rows_per_file: 5000          # 平台單批筆數上限（v1.4.3）
+  max_bytes_per_file: 2097152      # 平台單檔大小上限 2 MB（v1.4.3）
   severity_map: {CRITICAL: critical, ERROR: major, WARNING: warning, INFO: warning}

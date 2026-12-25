@@ -103,12 +103,17 @@ def cmd_push(args) -> int:
         print(f"找不到檔案：{args.file}", file=sys.stderr)
         return 2
     try:
-        response = bridge.push_file(args.url, path)
-    except OSError as exc:
+        result = bridge.push_file(args.url, path)
+    except bridge.PushError as exc:
         print(f"送出失敗：{exc}", file=sys.stderr)
         return 1
-    print(json.dumps(response, ensure_ascii=False, indent=2))
-    return 0 if response.get("ok", True) else 1
+    print(f"送出 {result['sent']} 筆：匯入 {result['imported']}，重複略過 {result['duplicates']}，"
+          f"格式不符 {result['rejected']}")
+    for text in result["warnings"]:
+        print(f"平台提醒：{text}", file=sys.stderr)
+    for text in result["reasons"]:
+        print(f"格式不符：{text}", file=sys.stderr)
+    return 1 if result["rejected"] else 0
 
 
 def _add_llm_options(parser) -> None:
@@ -151,7 +156,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--to", dest="target", required=True, help="SQLite 檔案路徑或 postgresql://")
     p.set_defaults(func=cmd_migrate)
 
-    p = sub.add_parser("push", help="把平台匯入檔送到 OSS Alarm Intelligence 匯入端點")
+    p = sub.add_parser("push", help="把平台匯入檔送到 OSS Alarm Intelligence 匯入端點",
+                       description=f"Token 由環境變數 {bridge.TOKEN_ENV} 提供，不接受命令列參數。")
     p.add_argument("--url", required=True, help="完整端點網址，例如 https://<網域>/api/alarms/import")
     p.add_argument("--file", required=True)
     p.set_defaults(func=cmd_push)

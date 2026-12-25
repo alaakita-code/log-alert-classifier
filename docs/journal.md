@@ -1,3 +1,17 @@
+## 2026-12-26 — v1.1.0a6:平台 Token、LLM 評測結果與本機端對端測試
+
+- push 加上標頭 X-Ingest-Token,由環境變數 OSS_INGEST_TOKEN 提供。原行為不送 Token,平台 v1.4.x 會回應 401。
+- 同時修正:urllib 預設會跟隨 301/302/303 並轉送自訂標頭;Token 含換行時,底層錯誤訊息會帶出內容;回應不是 JSON 時程式中斷;未核對筆數。http 僅限本機。
+- push 的輸出由平台 JSON 原文改為筆數摘要;push_file 的回傳欄位改為 sent、imported、duplicates、rejected、reasons、warnings。
+- 匯出檔原本只依 5000 筆拆檔,中文訊息可能超過平台的 2 MB 上限;改為兩項上限都檢查。寫檔不再經換行轉換。
+- 合約測試的模組路徑改用檔案網址,避免 Windows 無法載入;Windows 上尚未執行。
+- 新增 tests/test_push.py(26 項)與 tests/platform_server.mjs;以平台 v1.4.3(3eea8b4)執行:匯入 16 筆,重送新增 0 筆,Token 錯誤寫入 0 筆,TPE-A03 五筆歸為一個事件。
+- 另以 5000 筆送往本機模擬後端:匯入 5000 筆,重送略過 5000 筆;不代表 Cloudflare 免費方案的執行限制。
+- pytest 94 通過 9 略過;破壞測試 7 項均被攔下。
+- 與 v1.1.0a5 比對相同輸入:events.csv 與匯出 CSV 完全相同;events.json 與 report.html 僅版本號不同;manifest 新增 max_bytes_per_file。
+- 記錄 LLM 評測結果與 5 筆錯誤分析;分類規則與標註未變更。
+- 未執行:對正式平台送出、FastAPI、PostgreSQL、Docker、Streamlit(相關程式未變更)、GitHub Actions。
+
 ## 2026-12-26 — v1.1.0a5:標註覆核與換行格式
 
 - 有歧義的 9 筆標註完成人工覆核。機櫃高溫改為 environment,並接受 hardware;RRU 無回應維持 hardware,並接受 environment、other。
