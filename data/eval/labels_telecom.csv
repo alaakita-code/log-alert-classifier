@@ -1,0 +1,11 @@
+id,error_code,message,expected_category,also_accept,ambiguous,label_note,reviewed_by
+T01,,"Mains input lost, site running on battery backup",power,,,停電，基地台改用電池供電,maintainer
+T02,,"Loss of signal on optical port 1, remote end unreachable",transmission,,,光纖被挖斷，整站斷線,maintainer
+T03,,"Microwave receive level fading during heavy rain, modulation downshifted to QPSK",transmission,,,大雨造成微波訊號變弱,maintainer
+T04,,"Air conditioning unit failure, room temperature 38 C and rising",environment,,,機房冷氣故障，溫度升高,maintainer
+T05,,"PRB utilization 97%, user throughput degraded, 1180 RRC connected users",capacity,,,活動人潮造成網路壅塞,maintainer
+T06,,"Sector 2 out of service, sectors 1 and 3 in service",cell,,,單一方向沒有訊號,maintainer
+T07,,"Baseband board fault LED on, fault persists after restart",hardware,,,板卡故障燈亮，重開無效,maintainer
+T08,,"Parameter electricalTilt changed from 4 to 6 by scheduled task, completed",change,,,夜間調整參數完成,maintainer
+T09,,"Equipment room door open, no work order registered",environment,,,未申請施工而機房門開啟,maintainer
+T10,,"GPS reference lost, clock in holdover",synchronization,hardware|environment,Y,同步源異常；亦可能由周圍環境干擾或設備異常造成,maintainer

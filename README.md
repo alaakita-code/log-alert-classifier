@@ -31,7 +31,7 @@ flowchart LR
   K -.->|"規則未命中且達 WARNING"| L[遮蔽 → LLM API → 回應驗證<br>classifier.py]
   L -.->|"類別建議"| O1
   L -.->|"類別建議"| O2
-  D[(data/eval/labels.csv)] --> V[準確率評測<br>evaluate.py]
+  D[(data/eval 標註資料)] --> V[準確率評測<br>evaluate.py]
   K --> O1[events.csv／events.json]
   K --> O2[report.html]
   K --> O3[(SQLite 或 PostgreSQL<br>store.py)]
@@ -152,7 +152,8 @@ src/lac/bridge.py        OSS Alarm Intelligence 匯出與送出
 src/lac/llm.py           選用的 Ollama 改寫
 src/lac/classifier.py    選用的 LLM API 類別建議
 src/lac/evaluate.py      分類準確率評測
-data/eval/labels.csv     評測用標註資料（虛構）
+data/eval/labels.csv     評測用標註資料，一般題組 54 筆（虛構）
+data/eval/labels_telecom.csv  電信現場題組 10 筆（虛構）
 src/lac/samples.py       模擬 log 產生器（內容固定）
 src/lac/api.py           FastAPI
 dashboard.py             Streamlit
@@ -283,6 +284,7 @@ python -m lac analyze samples/*.log --ollama-model <本機模型名稱>
 ```bash
 python -m lac evaluate                       # 只評測規則，不需金鑰
 python -m lac evaluate --llm-model           # 規則、LLM、混合式三者比較
+python -m lac evaluate --labels data/eval/labels_telecom.csv --out out/telecom   # 電信現場題組
 python -m lac analyze samples/*.log --llm-model
 ```
 
@@ -322,6 +324,10 @@ PostgreSQL 測試需設定 `LAC_TEST_PG=postgresql://` 與 `PG*` 連線變數，
 
 使用者環境測試結果（v1.1.0a2，Windows，未設定 `OSS_ALARM_REPO` 與 `LAC_TEST_PG`）：70 個案例中 61 個通過、9 個略過，`test_api.py` 已執行並通過。
 
+v1.1.0a7 測試結果（Python 3.13，建置環境，已設定 `OSS_ALARM_REPO`，未設定 `LAC_TEST_PG`）：103 個案例中 94 個通過、9 個略過；略過項目與 v1.1.0a6 相同。
+
+使用者環境測試結果（v1.1.0a6，Windows，未設定 `OSS_ALARM_REPO` 與 `LAC_TEST_PG`）：103 個案例中 93 個通過、10 個略過。
+
 v1.1.0a6 測試結果（Python 3.13，建置環境，已設定 `OSS_ALARM_REPO`，未設定 `LAC_TEST_PG`）：103 個案例中 94 個通過、9 個略過；略過者為 8 項 PostgreSQL 測試與 `test_api.py`，相關程式未變更。
 
 v1.1.0a5 測試結果（Python 3.13，建置環境，未設定 `LAC_TEST_PG`）：77 個案例中 68 個通過、9 個略過；略過項目與 v1.1.0a3 相同。
@@ -354,7 +360,7 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 | FastAPI 服務與 `tests/test_api.py` | 已驗證 | 使用者環境，v1.1.0a2；測試通過，容器內 `/analyze`、`/events` 回應正常 |
 | Streamlit 儀表板 | 已驗證 | 使用者環境，v1.1.0a3，桌機寬度；手機寬度待確認 |
 | Docker 映像與 docker compose | 已驗證 | 使用者環境，v1.1.0a2；三項服務啟動，api 與 db 健康檢查通過 |
-| GitHub Actions 工作流程 | 已驗證 | v1.1.0a3 首次執行，test（3.11、3.13）與 docker 三項工作成功；v1.1.0a4 更新 actions 版本後亦成功 |
+| GitHub Actions 工作流程 | 已驗證 | v1.1.0a3 首次執行，test（3.11、3.13）與 docker 三項工作成功；v1.1.0a4 更新 actions 版本後亦成功；v1.1.0a6（提交 `f09cc0f`）三項工作成功 |
 | 覆蓋率與 HTML 測試報告 | 待確認 | 建置環境未安裝 pytest-cov 與 pytest-html |
 | Ollama 改寫說明 | 待確認 | 未連線實測；失敗時的保留行為為程式設計，未以實際模型驗證 |
 | PostgreSQL：SQL、交易、搬遷核對 | 已驗證 | PostgreSQL 16，經 libpq 轉接程式執行 |
@@ -378,7 +384,7 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 | 測試與覆蓋率 | `pytest --cov=lac`，產生 `coverage.xml` 與 `pytest-report.html` |
 | 資料庫搬遷 | 將範例分析的 SQLite 搬到 PostgreSQL 並核對 |
 | Docker（獨立工作） | 建置並啟動全部服務、經 API 分析範例、重啟後確認資料仍在、執行備份還原演練 |
-| 規則評測 | 執行 `python -m lac evaluate`，不使用金鑰 |
+| 規則評測 | 對兩組標註資料執行 `python -m lac evaluate`，不使用金鑰 |
 | 範例分析 | 產生模擬 log 並執行完整分析 |
 | 產出物 | 上傳 `out/`（事件 CSV／JSON、HTML 報告、平台匯入檔、測試報告、覆蓋率） |
 
@@ -415,7 +421,8 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 
 模型為 `gemini-3.5-flash-lite`，於使用者環境執行，54 筆全部取得回覆。信賴區間採 Wilson 法。數值為暫定，解讀時需注意：
 
-- 54 筆標註中 9 筆已人工覆核，其餘 45 筆為草稿。
+- 54 筆標註中 9 筆已人工覆核，其餘 45 筆未經人工覆核；其中 L25、L28、L44、L46、L50 已依類別定義判定，標註不變。
+- 量測時的類別清單不含 v1.1.0a7 新增的「同步」，之後重新執行 LLM 的結果不可直接與本表比較。
 - 混合式與 LLM 只差 1 筆，不足以判定何者較準。混合式的差別在於 54 筆中有 16 筆由規則直接判定（15 筆正確），不需送往外部服務，結果也固定。
 - LLM 的「只計主要類別」數值保存在原始評測檔，尚未併入本文件。
 
@@ -424,12 +431,37 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 | id | 訊息 | 標註 | 判斷來源 | 標註覆核 | 分析 |
 |---|---|---|---|---|---|
 | L16 | RRU not responding on CPRI port 2 | hardware，並接受 environment、other | LLM | 已覆核 | 三個可接受類別皆未選中，屬 LLM 判斷錯誤 |
-| L28 | FATAL: remaining connection slots are reserved for superuser | database | LLM | 未覆核 | 資料庫連線數用盡，現象同時接近 capacity；標註是否只接受 database 需人工確認 |
-| L50 | System clock has been updated | other | LLM | 未覆核 | 可視為正常訊息或系統設定變動；需人工確認 |
+| L28 | FATAL: remaining connection slots are reserved for superuser | database | LLM | 未覆核 | 資料庫連線數用盡，現象同時接近 capacity；v1.1.0a7 依類別定義（資料庫連線）維持 database |
+| L50 | System clock has been updated | other | LLM | 未覆核 | 可視為正常訊息或系統設定變動；v1.1.0a7 依類別定義維持 other |
 | L52 | power saving feature activated on cell 3 | other | LLM | 已覆核 | 標註備註已載明有歧義（正常訊息、變更或小區） |
 | L54 | user feedback form submitted: great board design failed to load image | other | 規則 | 未覆核 | 規則 `E-HW-001` 的 `board.*(fault\|fail)` 跨字比對到「board design failed」，誤判為 hardware |
 
 LLM 對前四筆實際選擇的類別待確認，需由原始評測檔取得。標註只依訊息現象覆核，不以 LLM 的答案為依據；若覆核後調整標註，新舊數值並列。L54 的規則未修改：依測試題調整規則會使評測失去意義，處理方式見 Future Improvements。
+
+### 電信現場題組（v1.1.0a7）
+
+以常見現場狀況編寫的 10 筆題目，與上述 54 筆分開計分。狀況與類別經人工確認，log 文字為擬稿，非實際設備輸出。
+
+| 方法 | 正確 | 準確率 | 狀態 |
+|---|---:|---:|---|
+| 規則 | 1／10 | 10.0% | 已量測 |
+| LLM | — | — | 待確認（NOT RUN） |
+| 混合式 | — | — | 待確認（NOT RUN） |
+
+| id | 現場狀況 | 標註 | 規則判定 |
+|---|---|---|---|
+| T01 | 停電，改用電池供電 | power | 未命中 |
+| T02 | 光纖被挖斷，整站斷線 | transmission | 未命中 |
+| T03 | 大雨造成微波訊號變弱 | transmission | 未命中 |
+| T04 | 機房冷氣故障，溫度升高 | environment | 未命中（此類別無規則） |
+| T05 | 活動人潮造成網路壅塞 | capacity | 未命中 |
+| T06 | 單一方向沒有訊號 | cell | 未命中 |
+| T07 | 板卡故障燈亮，重開無效 | hardware | 正確 |
+| T08 | 夜間調整參數完成 | change | 未命中 |
+| T09 | 未申請施工而機房門開啟 | environment | 未命中（此類別無規則） |
+| T10 | GPS 同步源遺失 | synchronization，並接受 hardware、environment | 未命中（此類別無規則） |
+
+規則對這些寫法幾乎沒有涵蓋，未命中的事件在正式流程中標為 unclassified，不會被歸入錯誤類別。樣本僅 10 筆，且題目用於找出缺口，不代表真實 log 的命中率。
 
 ### 分類準確率（v1.1.0a5，LLM 執行前的紀錄）
 
@@ -460,6 +492,8 @@ LLM 對前四筆實際選擇的類別待確認，需由原始評測檔取得。�
 | 項目 | 說明 |
 |---|---|
 | PostgreSQL | 已於 v1.1.0a2 實作。原記載：原始規劃為 SQLite／PostgreSQL，目前只實作 SQLite。資料存取集中在 `src/lac/store.py`，擴充時只需改這一個檔案，並以 Docker Compose 的 PostgreSQL 服務驗證 |
+| 電信現場規則 | 電池供電、光訊號中斷、微波衰減、扇區停止服務、參數變更等寫法目前無規則（見電信現場題組），以評測資料以外的樣本撰寫 |
+| 同步類規則 | v1.1.0a7 新增「同步」類別，目前無規則 |
 | 環境類規則 | 溫度、濕度、淹水等告警目前無規則；新增時需以評測資料以外的樣本撰寫，避免規則遷就測試題 |
 | 硬體規則誤判 | `E-HW-001` 的 `board.*(fault\|fail)` 允許中間夾雜任意文字；收斂時需以評測資料以外的樣本撰寫與驗證 |
 | 規則單一來源 | 事件規則的 `canonical` 與平台 `rca_rules.yaml` 目前靠合約測試保持一致；可改由同一份規則檔產生兩邊設定 |

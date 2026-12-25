@@ -11,6 +11,7 @@ from lac.service import analyze_texts
 
 FAKE_KEY = "unit-test-value"
 LABELS = "data/eval/labels.csv"
+TELECOM_LABELS = "data/eval/labels_telecom.csv"
 
 
 @pytest.fixture
@@ -144,9 +145,11 @@ def test_every_category_has_description(cfg):
     assert set(classifier.categories(cfg)) == set(classifier.DESCRIPTIONS)
 
 
-def test_label_file_is_valid_and_covers_every_category(cfg):
-    rows = evaluate.load_labels(LABELS, cfg)
-    assert {r["expected_category"] for r in rows} == set(classifier.categories(cfg))
+def test_label_files_are_valid_and_cover_every_category(cfg):
+    general, telecom = evaluate.load_labels(LABELS, cfg), evaluate.load_labels(TELECOM_LABELS, cfg)
+    assert {r["expected_category"] for r in general + telecom} == set(classifier.categories(cfg))
+    assert not {r["id"] for r in general} & {r["id"] for r in telecom}
+    assert all(r["reviewed_by"] for r in telecom)
 
 
 def test_score_counts_missing_answer_as_wrong():
