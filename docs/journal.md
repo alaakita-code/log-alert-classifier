@@ -1,3 +1,10 @@
+## 2026-12-26 — 文件整理(程式未變更)
+
+- README 只保留目前狀態,由 621 行減為 438 行;歷次結果與細節移至 docs/history.md、docs/evaluation.md、docs/design.md。
+- 各版本測試結果由逐段文字改為單一表格;已完成的改進項目與原始規劃差異移至 docs/history.md。
+- 以程式逐行比對,原內容除改寫為表格者外均保留。
+- v1.1.0a9 的 GitHub Actions 三項工作成功(dc1086c)。
+
 ## 2026-12-26 — v1.1.0a9:人工判斷流程與 5G 介面規則
 
 - 新增 src/lac/review.py、config/learned.yaml、指令 review import／status／approve。決策:無法辨識者先由人員判斷;同一特徵累積 20 筆、一致率 95%、2 台設備後可進入觀察,觀察期再有 5 筆一致才可轉為自動;每次進階需核准。門檻為初始值。
