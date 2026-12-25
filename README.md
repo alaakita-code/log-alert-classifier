@@ -72,7 +72,7 @@ flowchart LR
 |---|---|---|
 | 挑選 | `select_targets()` | 只送規則未命中且嚴重度達 WARNING 的事件 |
 | 遮蔽 | `sanitize()` | 再次遮蔽機敏值，並移除 IP 與 MAC；不送出主機名稱欄位 |
-| 組請求 | `build_request()` | 每批 10 筆，以 JSON Schema 的 enum 限制可用類別；類別取自 `config/rules.yaml` 加上 `other` |
+| 組請求 | `build_request()` | 每批 10 筆，以 JSON Schema 的 enum 限制可用類別；類別取自 `config/rules.yaml` 的規則與 `extra_categories`，加上 `other`；依現象分類，不推測根本原因 |
 | 呼叫 | `call_api()` | 429、500、503 與連線錯誤最多嘗試 3 次，間隔遞增 |
 | 驗證 | `parse_reply()` | 捨棄未知 id、重複 id 與清單外的類別 |
 | 寫入 | `apply()` | 只寫 `llm_category`、`llm_reason`、`llm_source` |
@@ -276,7 +276,7 @@ pytest --html=out/pytest-report.html --self-contained-html   # HTML 測試報告
 | `test_readme.py` | 2 | README 流程圖語法與圖片路徑 |
 | `test_dashboard_view.py` | 3 | 儀表板欄位名稱、順序與圖表規格 |
 | `test_store.py` | 17 | 儲存、篩選、失敗回復、特殊字元、搬遷核對；8 項分別對 SQLite 與 PostgreSQL 執行，1 項與資料庫種類無關 |
-| `test_classifier.py` | 19 | LLM 請求、遮蔽、分批、重試、回應驗證、錯誤隔離、金鑰不外洩、評測計算（以本機模擬伺服器執行） |
+| `test_classifier.py` | 21 | LLM 請求、遮蔽、分批、重試、回應驗證、錯誤隔離、金鑰不外洩、評測計算（以本機模擬伺服器執行） |
 
 合約測試 `tests/test_bridge.py::test_platform_accepts_export` 會以平台 repo 內的 `csv_parse.js`、`normalize.js`、`rca_engine.js` 實際處理匯出檔。執行前設定平台 repo 的本機路徑：
 
@@ -290,6 +290,8 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py
 PostgreSQL 測試需設定 `LAC_TEST_PG=postgresql://` 與 `PG*` 連線變數，未設定時略過；每項測試使用獨立 schema。
 
 使用者環境測試結果（v1.1.0a2，Windows，未設定 `OSS_ALARM_REPO` 與 `LAC_TEST_PG`）：70 個案例中 61 個通過、9 個略過，`test_api.py` 已執行並通過。
+
+v1.1.0a5 測試結果（Python 3.13，建置環境，未設定 `LAC_TEST_PG`）：77 個案例中 68 個通過、9 個略過；略過項目與 v1.1.0a3 相同。
 
 v1.1.0a4 測試結果（Python 3.13，建置環境，未設定 `LAC_TEST_PG`）：75 個案例中 66 個通過、9 個略過；略過項目與 v1.1.0a3 相同。
 
@@ -318,7 +320,7 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 | FastAPI 服務與 `tests/test_api.py` | 已驗證 | 使用者環境，v1.1.0a2；測試通過，容器內 `/analyze`、`/events` 回應正常 |
 | Streamlit 儀表板 | 已驗證 | 使用者環境，v1.1.0a3，桌機寬度；手機寬度待確認 |
 | Docker 映像與 docker compose | 已驗證 | 使用者環境，v1.1.0a2；三項服務啟動，api 與 db 健康檢查通過 |
-| GitHub Actions 工作流程 | 已驗證 | v1.1.0a3 首次執行，test（3.11、3.13）與 docker 三項工作成功；v1.1.0a4 更新 actions 版本後的結果以頂端徽章為準 |
+| GitHub Actions 工作流程 | 已驗證 | v1.1.0a3 首次執行，test（3.11、3.13）與 docker 三項工作成功；v1.1.0a4 更新 actions 版本後亦成功 |
 | 覆蓋率與 HTML 測試報告 | 待確認 | 建置環境未安裝 pytest-cov 與 pytest-html |
 | Ollama 改寫說明 | 待確認 | 未連線實測；失敗時的保留行為為程式設計，未以實際模型驗證 |
 | PostgreSQL：SQL、交易、搬遷核對 | 已驗證 | PostgreSQL 16，經 libpq 轉接程式執行 |
@@ -368,7 +370,19 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 | 破壞測試 | 2 項（規則文字改名、去重時間窗改為 1 秒）均被測試攔下 |
 | 機敏值 | 模擬 log 中 2 處機敏值，在 6 個輸出檔（含資料庫）中出現 0 次 |
 
-### 分類準確率（v1.1.0a1）
+### 分類準確率（v1.1.0a5）
+
+| 方法 | 正確 | 準確率 | 只計主要類別 | 狀態 |
+|---|---|---|---|---|
+| 規則 | 22／54 | 40.7% | 38.9% | 暫定；有歧義的 9 筆已人工覆核，其餘 45 筆為草稿 |
+| LLM | — | — | — | 待確認（NOT RUN） |
+| 混合式（規則優先，未命中採 LLM） | — | — | — | 待確認（NOT RUN） |
+
+告警描述的是現象，同一現象可能有多種成因。標註以 `also_accept` 記錄其他合理類別，並同時列出放寬與嚴格兩種準確率。v1.1.0a5 新增「環境」類別，目前沒有對應規則。
+
+與 v1.1.0a1 的差異：分類規則未變；增加的 1 筆來自 RRU 無回應的標註改為可接受多個類別。
+
+### 分類準確率（v1.1.0a1，歷史紀錄）
 
 | 方法 | 正確 | 準確率 | 狀態 |
 |---|---|---|---|
@@ -385,6 +399,7 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 | 項目 | 說明 |
 |---|---|
 | PostgreSQL | 已於 v1.1.0a2 實作。原記載：原始規劃為 SQLite／PostgreSQL，目前只實作 SQLite。資料存取集中在 `src/lac/store.py`，擴充時只需改這一個檔案，並以 Docker Compose 的 PostgreSQL 服務驗證 |
+| 環境類規則 | 溫度、濕度、淹水等告警目前無規則；新增時需以評測資料以外的樣本撰寫，避免規則遷就測試題 |
 | 規則單一來源 | 事件規則的 `canonical` 與平台 `rca_rules.yaml` 目前靠合約測試保持一致；可改由同一份規則檔產生兩邊設定 |
 | 即時接收 | 目前為檔案批次分析；可加入 syslog UDP／TCP 接收與增量去重 |
 | 去重跨批次 | 去重狀態目前只在單次分析內；可把開啟中的事件存入資料庫，跨批次延續時間窗 |

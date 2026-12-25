@@ -158,6 +158,21 @@ def test_score_counts_missing_answer_as_wrong():
     assert result["by_category"]["cell"] == {"support": 1, "recall": 1.0, "precision": 0.5}
 
 
+def test_also_accept_counts_as_correct_but_not_strict():
+    rows = [{"id": "A", "message": "m", "expected_category": "hardware", "also_accept": "environment|other",
+             "ambiguous": "Y"}]
+    result = evaluate.score(rows, {"A": "environment"})
+    assert (result["accuracy"], result["strict_accuracy"], result["errors"]) == (1.0, 0.0, [])
+    assert evaluate.score(rows, {"A": "power"})["accuracy"] == 0.0
+
+
+def test_unknown_also_accept_is_rejected(tmp_path, cfg):
+    path = tmp_path / "labels.csv"
+    path.write_text(",".join(evaluate.COLUMNS) + "\nA,,m,power,typo,,,\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="typo"):
+        evaluate.load_labels(path, cfg)
+
+
 def test_evaluate_hybrid_prefers_rule_when_matched(cfg, fake_api):
     rows = evaluate.load_labels(LABELS, cfg)
     report = evaluate.evaluate(rows, cfg, "fake", fake_api["url"], wait=0)

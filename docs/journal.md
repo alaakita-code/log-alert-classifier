@@ -1,3 +1,10 @@
+## 2026-12-26 — v1.1.0a5:標註覆核與換行格式
+
+- 有歧義的 9 筆標註完成人工覆核。機櫃高溫改為 environment,並接受 hardware;RRU 無回應維持 hardware,並接受 environment、other。
+- 評測新增 also_accept 與 strict_accuracy;規則準確率 22/54(40.7%),只計主要類別為 21/54(38.9%);分類規則未變。
+- 分類提示加上「依現象分類,不推測根本原因」。
+- .gitattributes 統一文字檔為 LF,消除 Windows 的換行轉換警告。
+
 ## 2026-12-26 — v1.1.0a4:流程圖修正與 CI 套件更新
 
 - v1.1.0a3 首次推上 GitHub,test(3.11、3.13)與 docker 三項工作成功。

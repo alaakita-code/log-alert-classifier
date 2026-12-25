@@ -12,6 +12,9 @@ related_host_score: 8              # 同站點、同類別、時間重疊的其�
 related_host_cap: 24
 priority_tiers: {P1: 120, P2: 80, P3: 40}   # 分數達門檻即歸入該級，其餘為 P4
 
+# 尚無對應規則、但可供 LLM 建議與評測使用的類別
+extra_categories: [environment]
+
 # 事件規則：由上而下，第一條符合者生效。pattern 比對「錯誤碼＋訊息」，不分大小寫。
 # min_level 只會把嚴重度往上調，不會往下降。
 event_rules:

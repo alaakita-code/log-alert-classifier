@@ -2,6 +2,8 @@
 
 混合式＝規則命中時採用規則，未命中時採用 LLM，與正式流程的使用方式一致。
 LLM 未回覆或回覆無效的筆數計為錯誤，不從分母排除。
+同一現象可能對應多個合理類別時，記於 also_accept（以 | 分隔）；
+accuracy 將其視為正確，strict_accuracy 只計主要類別，兩者一併列出。
 """
 from __future__ import annotations
 
@@ -13,8 +15,13 @@ from pathlib import Path
 from . import classifier
 from .pipeline import classify
 
-COLUMNS = ("id", "error_code", "message", "expected_category", "ambiguous", "label_note", "reviewed_by")
+COLUMNS = ("id", "error_code", "message", "expected_category", "also_accept", "ambiguous", "label_note", "reviewed_by")
 NO_ANSWER = "(no answer)"
+
+
+def accepted(row: dict) -> set[str]:
+    """該筆可接受的類別：主要類別加上 also_accept。"""
+    return {row["expected_category"], *filter(None, row.get("also_accept", "").split("|"))}
 
 
 def load_labels(path: str | Path, cfg: dict) -> list[dict]:
@@ -27,8 +34,9 @@ def load_labels(path: str | Path, cfg: dict) -> list[dict]:
     if len(ids) != len(set(ids)):
         raise ValueError("標註檔的 id 重複")
     for row in rows:
-        if row["expected_category"] not in allowed:
-            raise ValueError(f"{row['id']} 的類別不在清單內：{row['expected_category']}")
+        unknown = accepted(row) - set(allowed)
+        if unknown:
+            raise ValueError(f"{row['id']} 的類別不在清單內：{', '.join(sorted(unknown))}")
     return rows
 
 
@@ -42,14 +50,16 @@ def predict_rules(rows: list[dict], cfg: dict) -> dict[str, str]:
 
 
 def score(rows: list[dict], predictions: dict[str, str]) -> dict:
-    """計算準確率、各類別 precision／recall 與錯誤清單。"""
+    """計算準確率、各類別 precision／recall（以主要類別計）與錯誤清單。"""
     pairs = [(r, predictions.get(r["id"], NO_ANSWER)) for r in rows]
-    correct = sum(r["expected_category"] == p for r, p in pairs)
+    correct = sum(p in accepted(r) for r, p in pairs)
+    strict = sum(r["expected_category"] == p for r, p in pairs)
     expected = Counter(r["expected_category"] for r, _ in pairs)
     predicted = Counter(p for _, p in pairs)
     hits = Counter(p for r, p in pairs if r["expected_category"] == p)
     return {
         "total": len(rows), "correct": correct, "accuracy": round(correct / len(rows), 4),
+        "strict_correct": strict, "strict_accuracy": round(strict / len(rows), 4),
         "no_answer": predicted[NO_ANSWER],
         "by_category": {
             name: {"support": n, "recall": round(hits[name] / n, 4),
@@ -57,7 +67,7 @@ def score(rows: list[dict], predictions: dict[str, str]) -> dict:
             for name, n in sorted(expected.items())},
         "errors": [{"id": r["id"], "message": r["message"], "expected": r["expected_category"],
                     "predicted": p, "ambiguous": r["ambiguous"]}
-                   for r, p in pairs if r["expected_category"] != p],
+                   for r, p in pairs if p not in accepted(r)],
     }
 
 
@@ -86,9 +96,9 @@ def to_markdown(report: dict) -> str:
              f"LLM 模型：{report['model'] or '未執行（NOT RUN）'}", ""]
     if data["reviewed"] < data["total"]:
         lines += ["> 標註尚未全部經人工覆核，數值為暫定。", ""]
-    lines += ["| 方法 | 正確 | 準確率 | 無回覆 |", "|---|---|---|---|"]
+    lines += ["| 方法 | 正確 | 準確率 | 只計主要類別 | 無回覆 |", "|---|---|---|---|---|"]
     for name, res in report["results"].items():
-        lines.append(f"| {name} | {res['correct']}／{res['total']} | {res['accuracy']:.1%} | {res['no_answer']} |")
+        lines.append(f"| {name} | {res['correct']}／{res['total']} | {res['accuracy']:.1%} | {res['strict_accuracy']:.1%} | {res['no_answer']} |")
     for name, res in report["results"].items():
         lines += ["", f"## {name}：各類別", "", "| 類別 | 筆數 | recall | precision |", "|---|---|---|---|"]
         for cat, m in res["by_category"].items():
