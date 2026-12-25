@@ -32,6 +32,9 @@ flowchart LR
   L -.->|"類別建議"| O1
   L -.->|"類別建議"| O2
   D[(data/eval 標註資料)] --> V[準確率評測<br>evaluate.py]
+  K -->|"規則無法辨識、抽查"| Q[review_queue.csv<br>人工判斷]
+  Q -->|"累積、觀察、核准"| W[(config/learned.yaml<br>review.py)]
+  W --> K
   K --> O1[events.csv／events.json]
   K --> O2[report.html]
   K --> O3[(SQLite 或 PostgreSQL<br>store.py)]
@@ -78,6 +81,30 @@ flowchart LR
 | 寫入 | `apply()` | 只寫 `llm_category`、`llm_reason`、`llm_source` |
 
 任一批失敗時保留規則結果並列出錯誤，其他批次照常處理。訊息本文若含主機名稱或人名，不在自動遮蔽範圍；Gemini 免費方案的內容會用於改善其產品，真實環境的 log 不應以免費方案送出。
+
+### 人工判斷流程
+
+規則無法辨識的事件不猜測類別，交由人員判斷；同一種訊息累積足夠且一致的判斷後，經核准才改為自動分類。
+
+```text
+規則無法辨識且達 WARNING ──→ review_queue.csv ──→ 人員填寫 ──→ 判斷紀錄
+                                                              │
+   累積中 ──→ 可進入觀察 ──核准──→ 觀察中 ──→ 可轉為自動 ──核准──→ 自動分類
+                                  （不生效）                      │
+                                            抽查判斷不同 ──→ 提示停用
+```
+
+| 階段 | 條件（初始值，位於 `config/rules.yaml` 的 `review`） |
+|---|---|
+| 可進入觀察 | 同一特徵 20 筆以上、一致率 95% 以上、至少 2 台設備 |
+| 可轉為自動 | 觀察期間再有 5 筆判斷，且全部一致 |
+| 自動分類後 | 已分類事件抽查 10%（至少 1 筆）；出現不同判斷時提示停用 |
+
+- 「特徵」為錯誤碼，或將數字與位址換成 `#` 後的訊息文字。
+- 自動分類只決定類別，不改嚴重度；每次進階都需填寫核准人。
+- 同一事件重複匯入只計一次；與既有判斷不同時保留原紀錄並提示。
+- 門檻為初始值，尚無實際累積資料可供校正。
+- 規則已命中但判錯的事件不會進入無法辨識清單，由抽查發現。
 
 ### 優先序計分
 
@@ -150,10 +177,14 @@ src/lac/migrate.py       資料庫搬遷與核對
 scripts/backup_drill.sh  備份與還原演練
 src/lac/bridge.py        OSS Alarm Intelligence 匯出與送出
 src/lac/llm.py           選用的 Ollama 改寫
+src/lac/review.py        人工判斷流程
+config/learned.yaml      經核准的自動分類（初始為空）
 src/lac/classifier.py    選用的 LLM API 類別建議
 src/lac/evaluate.py      分類準確率評測
 data/eval/labels.csv     評測用標註資料，一般題組 54 筆（虛構）
 data/eval/labels_telecom.csv  電信現場題組 10 筆（虛構）
+data/eval/labels_holdout.csv  規則修改後的驗證題組 10 筆（取自開放原始碼軟體的訊息）
+data/eval/labels_5g.csv、labels_4g.csv  5G 與 4G 對照題組各 7 筆（取自開放原始碼軟體的訊息）
 src/lac/samples.py       模擬 log 產生器（內容固定）
 src/lac/api.py           FastAPI
 dashboard.py             Streamlit
@@ -188,6 +219,7 @@ tests/                   pytest
 - FastAPI 端點與 Streamlit 儀表板。
 - 選用 Ollama 改寫前 10 筆事件的說明。
 - 選用 LLM API 為規則未命中的事件提出類別建議。
+- 規則無法辨識的事件列入待人工處理清單；判斷紀錄達門檻並經核准後改為自動分類。
 - 以標註資料計算規則、LLM 與混合式的準確率、各類別 precision／recall 與錯誤清單。
 
 HTML 報告（桌機寬度）：
@@ -240,6 +272,7 @@ streamlit run dashboard.py                        # 儀表板
 | 檔案 | 內容 |
 |---|---|
 | `events.csv`、`events.json` | 去重後事件與優先序；JSON 另含統計與無法解析的行 |
+| `review_queue.csv` | 待人工處理清單，含抽查事件 |
 | `report.html` | 單檔報告，手機與桌機皆可開啟 |
 | `lac.db` | SQLite，每次分析為一個 run |
 | `alarm_export_NNN.csv`、`alarm_export_manifest.json` | OSS Alarm Intelligence 匯入檔 |
@@ -260,6 +293,21 @@ docker compose exec db sh /scripts/backup_drill.sh
 ```
 
 備份檔存於 `backups` volume，與資料庫位於同一台主機；正式使用時需另行複製到其他位置，並定期清理舊檔。
+
+### 人工判斷
+
+```bash
+# 1. 分析後，在 out/review_queue.csv 填寫 human_category 與 reviewer
+python -m lac review import --file out/review_queue.csv
+# 2. 檢視各特徵的累積情況
+python -m lac review status
+# 3. 達到條件後核准；--mode 為 observe、enforce 或 off
+python -m lac review approve --signature "<特徵>" --mode observe --by <核准人>
+```
+
+可用類別：`capacity`、`cell`、`change`、`database`、`environment`、`hardware`、`power`、`security`、`synchronization`、`transmission`、`other`。
+
+判斷紀錄存於 `review/decisions.csv`，含設備名稱與訊息，已列入 `.gitignore`。`config/learned.yaml` 會納入版本控制，內含訊息特徵；使用真實 log 時，提交前需確認不含機敏內容。以 Excel 另存為 CSV 亦可匯入。
 
 ### 資料庫搬遷
 
@@ -285,6 +333,8 @@ python -m lac analyze samples/*.log --ollama-model <本機模型名稱>
 python -m lac evaluate                       # 只評測規則，不需金鑰
 python -m lac evaluate --llm-model           # 規則、LLM、混合式三者比較
 python -m lac evaluate --labels data/eval/labels_telecom.csv --out out/telecom   # 電信現場題組
+python -m lac evaluate --labels data/eval/labels_5g.csv --out out/5g             # 5G 題組
+python -m lac evaluate --labels data/eval/labels_4g.csv --out out/4g             # 4G 題組
 python -m lac analyze samples/*.log --llm-model
 ```
 
@@ -305,11 +355,12 @@ pytest --html=out/pytest-report.html --self-contained-html   # HTML 測試報告
 | `test_end_to_end.py` | 5 | 命令列完整流程、各輸出檔一致性、SQLite、輸出不含機敏值 |
 | `test_bridge.py` | 6 | 匯出合約、5000 筆與 2 MB 拆檔、平台合約測試 |
 | `test_push.py` | 26 | Token 傳送與檢查、HTTPS 限制、不跟隨重新導向、錯誤回報不含 Token、筆數核對、對平台實際程式的端對端測試 |
+| `test_review.py` | 16 | 待處理清單、抽查、匯入檢查、累積門檻、觀察與自動分類、停用、5G 斷線事件 |
 | `test_api.py` | 1 | API 完整流程 |
 | `test_readme.py` | 2 | README 流程圖語法與圖片路徑 |
 | `test_dashboard_view.py` | 3 | 儀表板欄位名稱、順序與圖表規格 |
 | `test_store.py` | 17 | 儲存、篩選、失敗回復、特殊字元、搬遷核對；8 項分別對 SQLite 與 PostgreSQL 執行，1 項與資料庫種類無關 |
-| `test_classifier.py` | 21 | LLM 請求、遮蔽、分批、重試、回應驗證、錯誤隔離、金鑰不外洩、評測計算（以本機模擬伺服器執行） |
+| `test_classifier.py` | 22 | LLM 請求、遮蔽、分批、重試、回應驗證、錯誤隔離、金鑰不外洩、評測計算（以本機模擬伺服器執行） |
 
 合約測試 `tests/test_bridge.py::test_platform_accepts_export` 會以平台 repo 內的 `csv_parse.js`、`normalize.js`、`rca_engine.js` 實際處理匯出檔。端對端測試 `tests/test_push.py::test_log_to_platform_incidents_end_to_end` 以 `tests/platform_server.mjs` 在本機啟動平台的 Worker 程式（SQLite 取代 D1），從 log 分析到平台歸類完整執行一次。兩者執行前設定平台 repo 的本機路徑：
 
@@ -323,6 +374,12 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 PostgreSQL 測試需設定 `LAC_TEST_PG=postgresql://` 與 `PG*` 連線變數，未設定時略過；每項測試使用獨立 schema。
 
 使用者環境測試結果（v1.1.0a2，Windows，未設定 `OSS_ALARM_REPO` 與 `LAC_TEST_PG`）：70 個案例中 61 個通過、9 個略過，`test_api.py` 已執行並通過。
+
+v1.1.0a9 測試結果（Python 3.13，建置環境，已設定 `OSS_ALARM_REPO`，未設定 `LAC_TEST_PG`）：120 個案例中 111 個通過、9 個略過；略過項目與 v1.1.0a8 相同。
+
+v1.1.0a8 測試結果（Python 3.13，建置環境，已設定 `OSS_ALARM_REPO`，未設定 `LAC_TEST_PG`）：104 個案例中 95 個通過、9 個略過；略過項目與 v1.1.0a7 相同。
+
+使用者環境測試結果（v1.1.0a7，Windows，未設定 `OSS_ALARM_REPO` 與 `LAC_TEST_PG`）：103 個案例中 93 個通過、10 個略過。
 
 v1.1.0a7 測試結果（Python 3.13，建置環境，已設定 `OSS_ALARM_REPO`，未設定 `LAC_TEST_PG`）：103 個案例中 94 個通過、9 個略過；略過項目與 v1.1.0a6 相同。
 
@@ -352,6 +409,8 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 |---|---|---|
 | 解析、分類、去重、優先序、輸出、SQLite | 已驗證 | pytest，Python 3.13 |
 | 平台合約（解析、正規化、根因規則、關聯） | 已驗證 | 以平台 v1.4.3（提交 `3eea8b4`）的程式實際執行；v1.1.0a5 以前依據提交 `c7a69c3` |
+| 人工判斷流程（累積、觀察、自動、停用） | 已驗證 | 以模擬資料測試；尚無實際累積的判斷紀錄 |
+| 待人工處理清單於 Streamlit 儀表板顯示 | 尚未實作 | 目前提供於 HTML 報告與 CSV |
 | HTML 報告版面（390 與 1280 寬度） | 已驗證 | 無頭瀏覽器，無橫向捲動 |
 | `push`：Token、重新導向、錯誤回報、筆數核對 | 已驗證 | 對本機測試伺服器送出 |
 | log 到平台事件的完整流程 | 已驗證 | 平台 v1.4.3 程式於本機執行；匯出 16 筆全數匯入，重送新增 0 筆，Token 錯誤時寫入 0 筆 |
@@ -360,7 +419,7 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 | FastAPI 服務與 `tests/test_api.py` | 已驗證 | 使用者環境，v1.1.0a2；測試通過，容器內 `/analyze`、`/events` 回應正常 |
 | Streamlit 儀表板 | 已驗證 | 使用者環境，v1.1.0a3，桌機寬度；手機寬度待確認 |
 | Docker 映像與 docker compose | 已驗證 | 使用者環境，v1.1.0a2；三項服務啟動，api 與 db 健康檢查通過 |
-| GitHub Actions 工作流程 | 已驗證 | v1.1.0a3 首次執行，test（3.11、3.13）與 docker 三項工作成功；v1.1.0a4 更新 actions 版本後亦成功；v1.1.0a6（提交 `f09cc0f`）三項工作成功 |
+| GitHub Actions 工作流程 | 已驗證 | v1.1.0a3 首次執行，test（3.11、3.13）與 docker 三項工作成功；v1.1.0a4 更新 actions 版本後亦成功；v1.1.0a6（提交 `f09cc0f`）與 v1.1.0a7（提交 `38e6b33`）三項工作成功 |
 | 覆蓋率與 HTML 測試報告 | 待確認 | 建置環境未安裝 pytest-cov 與 pytest-html |
 | Ollama 改寫說明 | 待確認 | 未連線實測；失敗時的保留行為為程式設計，未以實際模型驗證 |
 | PostgreSQL：SQL、交易、搬遷核對 | 已驗證 | PostgreSQL 16，經 libpq 轉接程式執行 |
@@ -384,7 +443,7 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 | 測試與覆蓋率 | `pytest --cov=lac`，產生 `coverage.xml` 與 `pytest-report.html` |
 | 資料庫搬遷 | 將範例分析的 SQLite 搬到 PostgreSQL 並核對 |
 | Docker（獨立工作） | 建置並啟動全部服務、經 API 分析範例、重啟後確認資料仍在、執行備份還原演練 |
-| 規則評測 | 對兩組標註資料執行 `python -m lac evaluate`，不使用金鑰 |
+| 規則評測 | 對五組標註資料執行 `python -m lac evaluate`，不使用金鑰 |
 | 範例分析 | 產生模擬 log 並執行完整分析 |
 | 產出物 | 上傳 `out/`（事件 CSV／JSON、HTML 報告、平台匯入檔、測試報告、覆蓋率） |
 
@@ -399,7 +458,7 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 | 指標 | 數值 |
 |---|---|
 | 支援的 log 格式 | 4 種（syslog、網路設備、應用程式文字、應用程式 JSON） |
-| 事件規則 | 9 條，涵蓋 8 個類別（傳輸、電力、硬體、小區、資料庫、資安、容量、組態變更） |
+| 事件規則 | 11 條（v1.1.0a9 新增核心介面中斷、數量上限 2 條），涵蓋 8 個類別（傳輸、電力、硬體、小區、資料庫、資安、容量、組態變更） |
 | 解析成功 | 96 行中 94 行；其餘 2 行為刻意放入的損毀行，均列入報告 |
 | 去重效果 | 94 行聚合為 23 筆事件，需檢視的項目減少約 76% |
 | 單一事件最大聚合數 | 20 行併為 1 筆（登入失敗） |
@@ -437,6 +496,44 @@ HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生
 | L54 | user feedback form submitted: great board design failed to load image | other | 規則 | 未覆核 | 規則 `E-HW-001` 的 `board.*(fault\|fail)` 跨字比對到「board design failed」，誤判為 hardware |
 
 LLM 對前四筆實際選擇的類別待確認，需由原始評測檔取得。標註只依訊息現象覆核，不以 LLM 的答案為依據；若覆核後調整標註，新舊數值並列。L54 的規則未修改：依測試題調整規則會使評測失去意義，處理方式見 Future Improvements。
+
+### 規則修改前後（v1.1.0a9）
+
+依 5G 與 4G 對照題組的缺口修改規則，並以另一組未用於修改的訊息驗證。
+
+| 題組 | 用途 | 修改前 | 修改後 |
+|---|---|---:|---:|
+| 5G | 規則修改的依據 | 1／7 | 7／7 |
+| 4G | 規則修改的依據 | 3／7 | 7／7 |
+| 驗證題組 | 未用於修改 | 6／10 | 9／10 |
+| 一般題組 | 確認未受影響 | 22／54 | 22／54 |
+| 電信現場題組 | 確認未受影響 | 1／10 | 1／10 |
+
+5G 與 4G 題組的 7／7 不可視為準確率，因規則依其內容修改。驗證題組中 6 筆異常訊息由 2 筆正確增為 5 筆，4 筆正常訊息維持不誤判；題數少，且與修改依據取自相同軟體，僅供參考。未命中的 1 筆為「Failed to initiate S1 connection」，保留為已知缺口。標註為草稿，尚未人工覆核。
+
+「基地台與核心網斷線」在 Open5GS 記為 INFO；新規則將其提高為 CRITICAL，避免被當成一般訊息略過。
+
+### 5G 與 4G 對照題組（v1.1.0a8）
+
+訊息取自開放原始碼電信軟體的程式碼：Open5GS（5G 核心網與 4G 核心網，提交 `eb17109`）及 srsRAN 4G（4G 基地台，提交 `9d2aac7`）。訊息文字與原始碼一致，位址等變數為填入的示範值；並非商用網路或設備商的 log。各筆出處記於標註檔的 `label_note`。
+
+| 題組 | 規則正確 | 準確率 | LLM、混合式 |
+|---|---:|---:|---|
+| 5G | 1／7 | 14.3% | 待確認（NOT RUN） |
+| 4G | 3／7 | 42.9% | 待確認（NOT RUN） |
+
+| 狀況 | 5G 訊息 | 4G 訊息 | 標註 | 規則：5G | 規則：4G |
+|---|---|---|---|---|---|
+| 基地台與核心網斷線 | gNB-N2[…] connection refused!!! | eNB-S1[…] connection refused!!! | transmission，並接受 cell | 未命中 | 未命中 |
+| 使用者面設備無心跳 | No Heartbeat from UPF … | No Heartbeat from SGW-U … | transmission | 未命中 | 未命中 |
+| 基地台數量達上限 | NG-Setup failure: configured gNB limit reached | S1-Setup failure: configured eNB limit reached | capacity | 未命中 | 誤判為 cell |
+| PLMN 設定不符 | NG-Setup failure: no advertised PLMN is supported | S1-Setup failure: no advertised PLMN is served | cell | 未命中 | 正確 |
+| TAC 設定不符 | NG-Setup failure: no advertised TAI matches amf.tai | S1-Setup failure: no advertised TAI matches mme.tai | cell | 未命中 | 正確 |
+| 用戶認證失敗 | Authentication failure(MAC failure) | Authentication failure(MAC failure) | security | 正確 | 正確 |
+| 5G 獨有：切片設定不符 | NG-Setup failure: no advertised S-NSSAI matches amf.plmn_support | — | cell | 未命中 | — |
+| 4G 基地台：用戶數達上限 | — | Maximum number of connected UEs 64 connected to the eNB. Ignoring PRACH | capacity | — | 未命中 |
+
+規則 `E-CELL-001` 含 4G 介面名稱 `S1`，沒有對應的 5G 介面名稱 `NG`，因此相同的接入失敗在 4G 可辨識、在 5G 未命中。樣本各僅 7 筆，標註為草稿、尚未人工覆核；設定不符類的狀況沿用 L23（S1 建立失敗）的標註方式歸為 cell。v1.1.0a8 未修改規則；修改結果見上一節。
 
 ### 電信現場題組（v1.1.0a7）
 
@@ -493,6 +590,10 @@ LLM 對前四筆實際選擇的類別待確認，需由原始評測檔取得。�
 |---|---|
 | PostgreSQL | 已於 v1.1.0a2 實作。原記載：原始規劃為 SQLite／PostgreSQL，目前只實作 SQLite。資料存取集中在 `src/lac/store.py`，擴充時只需改這一個檔案，並以 Docker Compose 的 PostgreSQL 服務驗證 |
 | 電信現場規則 | 電池供電、光訊號中斷、微波衰減、扇區停止服務、參數變更等寫法目前無規則（見電信現場題組），以評測資料以外的樣本撰寫 |
+| 人工判斷門檻 | 累積實際判斷紀錄後，檢討 20 筆、95% 等初始值是否合適 |
+| 儀表板顯示待人工處理清單 | 目前僅 HTML 報告與 CSV 提供 |
+| 5G 介面規則 | 已於 v1.1.0a9 實作。原記載：`E-CELL-001` 只涵蓋 4G 的 S1，需補上 5G 的 NG、N2 介面；並區分「達設定上限」與「接入失敗」。以評測資料以外的樣本撰寫 |
+| 開放原始碼 log 格式 | 目前只取訊息文字評測；完整 log 行的解析尚未支援，可用 Open5GS 實際執行產生的 log 驗證 |
 | 同步類規則 | v1.1.0a7 新增「同步」類別，目前無規則 |
 | 環境類規則 | 溫度、濕度、淹水等告警目前無規則；新增時需以評測資料以外的樣本撰寫，避免規則遷就測試題 |
 | 硬體規則誤判 | `E-HW-001` 的 `board.*(fault\|fail)` 允許中間夾雜任意文字；收斂時需以評測資料以外的樣本撰寫與驗證 |
@@ -515,4 +616,6 @@ LLM 對前四筆實際選擇的類別待確認，需由原始評測檔取得。�
 
 ## 資料來源
 
-所有 log 由 `src/lac/samples.py` 產生，主機名稱、位址與訊息皆為虛構，不含任何真實環境資料。
+範例 log 由 `src/lac/samples.py` 產生，主機名稱、位址與訊息皆為虛構，不含任何真實環境資料。
+
+`data/eval/labels_5g.csv` 與 `labels_4g.csv` 引用 [Open5GS](https://github.com/open5gs/open5gs) 與 [srsRAN 4G](https://github.com/srsran/srsRAN_4G) 原始碼中的個別訊息文字，兩者皆採 GNU AGPL v3；本專案未納入其程式碼。

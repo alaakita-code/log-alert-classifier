@@ -7,6 +7,7 @@ from datetime import datetime
 from . import ADVISORY_NOTICE, LEVELS, __version__
 from .parsers import parse_lines, parse_offset
 from .pipeline import run
+from .review import SPOT_CHECK, UNMATCHED
 
 
 def analyze_texts(sources: dict[str, str], cfg: dict, year: int | None = None) -> dict:
@@ -31,6 +32,8 @@ def analyze_texts(sources: dict[str, str], cfg: dict, year: int | None = None) -
         "lines_by_level": {lv: level_lines.get(lv, 0) for lv in LEVELS},
         "events_by_level": {lv: level_events.get(lv, 0) for lv in LEVELS},
         "events_by_priority": dict(sorted(Counter(e["priority"] for e in events).items())),
+        "review_unmatched": sum(e["review_reason"] == UNMATCHED for e in events),
+        "review_spot_check": sum(e["review_reason"] == SPOT_CHECK for e in events),
         "sources": sorted(sources),
         "advisory_notice": ADVISORY_NOTICE,
     }

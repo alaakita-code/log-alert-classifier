@@ -1,0 +1,11 @@
+id,error_code,message,expected_category,also_accept,ambiguous,label_note,reviewed_by
+H01,,No Heartbeat from SMF [10.20.1.4]:8805,transmission,,,使用者面收不到控制面心跳；Open5GS eb17109 src/upf/pfcp-sm.c,
+H02,,Retry association with peer failed [10.20.1.7]:8805,transmission,,,控制面與使用者面重新連線失敗；Open5GS eb17109 src/smf/pfcp-sm.c,
+H03,,MME isn't connected. Sending Connection Reject,transmission,cell,Y,核心網未連線，拒絕用戶；srsRAN_4G 9d2aac7 srsenb/src/stack/rrc/rrc_ue.cc,
+H04,,Failed to initiate S1 connection. Attempting reconnection in 10 seconds,transmission,cell,Y,基地台無法連上核心網；srsRAN_4G 9d2aac7 srsenb/src/stack/s1ap/s1ap.cc,
+H05,,S1Setup failed.,cell,,,S1 建立失敗；srsRAN_4G 9d2aac7 srsenb/src/stack/s1ap/s1ap.cc,
+H06,,[suci-0-466-01-0-0-0-0000000001] Authentication failure(Synch failure[count=1]),security,,,5G 用戶認證同步失敗；Open5GS eb17109 src/amf/gmm-sm.c,
+H07,,gNB-N2 accepted[10.20.0.11] in master_sm module,other,,,正常：5G 基地台連線成功；Open5GS eb17109 src/amf/amf-sm.c,
+H08,,eNB-S1 accepted[10.20.0.21] in master_sm module,other,,,正常：4G 基地台連線成功；Open5GS eb17109 src/mme/mme-sm.c,
+H09,,S1Setup procedure completed successfully,other,,,正常：S1 建立完成；srsRAN_4G 9d2aac7 srsenb/src/stack/s1ap/s1ap.cc,
+H10,,[Removed] Number of gNBs is now 2,other,,Y,基地台數量統計；Open5GS eb17109 src/amf/context.c,

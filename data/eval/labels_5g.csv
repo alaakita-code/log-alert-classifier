@@ -1,0 +1,8 @@
+id,error_code,message,expected_category,also_accept,ambiguous,label_note,reviewed_by
+N01,,"gNB-N2[10.20.0.11] connection refused!!!",transmission,cell,Y,基地台與核心網斷線；Open5GS eb17109 src/amf/amf-sm.c,
+N02,,"No Heartbeat from UPF [10.20.1.7]:8805",transmission,,,控制面收不到使用者面設備的心跳；Open5GS eb17109 src/smf/pfcp-sm.c,
+N03,,"NG-Setup failure: configured gNB limit reached",capacity,,,基地台數量達設定上限，拒絕接入；Open5GS eb17109 src/amf/ngap-handler.c,
+N04,,"NG-Setup failure: no advertised PLMN is supported",cell,,,PLMN 設定不符，基地台無法接入；Open5GS eb17109 src/amf/ngap-handler.c,
+N05,,"NG-Setup failure: no advertised TAI matches amf.tai",cell,,,TAC 設定不符，基地台無法接入；Open5GS eb17109 src/amf/ngap-handler.c,
+N06,,"Authentication failure(MAC failure)",security,,,用戶認證失敗；Open5GS eb17109 src/amf/gmm-sm.c,
+N07,,"NG-Setup failure: no advertised S-NSSAI matches amf.plmn_support",cell,,,5G 獨有：網路切片設定不符，基地台無法接入；Open5GS eb17109 src/amf/ngap-handler.c,

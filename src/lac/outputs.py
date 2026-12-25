@@ -8,13 +8,14 @@ from pathlib import Path
 import pandas as pd
 
 from . import ADVISORY_NOTICE, LEVELS
+from .review import REASON_TEXT, UNMATCHED, pending
 
 EVENT_COLUMNS = [
     "rank", "priority", "priority_score", "level", "host", "site_id", "category", "error_code",
     "rule_id", "count", "first_seen", "last_seen", "score_severity", "score_frequency",
     "score_scope", "related_hosts", "summary", "possible_cause", "suggested_action",
     "summary_source", "sample_message", "event_id",
-    "llm_category", "llm_reason", "llm_source",
+    "llm_category", "llm_reason", "llm_source", "review_reason",
 ]
 
 
@@ -113,7 +114,24 @@ h1{font-size:1.5rem;margin:8px 0 4px}h2{font-size:1.1rem;margin:28px 0 10px}
 code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85rem;background:#efe9db;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
 table{border-collapse:collapse;width:100%;font-size:.88rem}td,th{border-bottom:1px solid #e2dccd;padding:6px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 .scroll{overflow-x:auto}
+.review{list-style:none;margin:0;padding:0}.review li{background:#fffdf8;border:1px solid #e2dccd;border-left:4px solid #b7791f;border-radius:6px;padding:10px 12px;margin:8px 0;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.review b{overflow-wrap:anywhere}.review code{flex-basis:100%}
 """
+
+
+def _review_block(events: list[dict]) -> str:
+    """待人工處理清單；只列前 50 筆，完整內容見 review_queue.csv。"""
+    esc, items = html.escape, pending(events)
+    if not items:
+        return '<h2>待人工處理</h2><p class="meta">目前沒有需要人工判斷的事件。</p>'
+    rows = "".join(
+        f'<li><span class="tag {e["level"].lower()}">{e["level"]}</span> <b>{esc(e["host"])}</b>'
+        f'<span class="meta">{REASON_TEXT[e["review_reason"]]}'
+        f'{"，目前類別 " + esc(e["category"]) if e["rule_id"] else ""}，{e["count"]} 次</span>'
+        f'<code>{esc(e["sample_message"])}</code></li>' for e in items[:50])
+    unmatched = sum(e["review_reason"] == UNMATCHED for e in items)
+    return (f'<h2>待人工處理（無法辨識 {unmatched} 筆，抽查 {len(items) - unmatched} 筆）</h2><p class="meta">請在 review_queue.csv 填寫 '
+            f'human_category 與 reviewer。</p><ul class="review">{rows}</ul>')
 
 
 def render_html(result: dict, title: str = "Log 告警分類報告") -> str:
@@ -128,6 +146,7 @@ def render_html(result: dict, title: str = "Log 告警分類報告") -> str:
             ("無法解析", stats["unparsed_lines"]),
             ("去重後事件", stats["event_count"]),
             ("P1 事件", stats["events_by_priority"].get("P1", 0)),
+            ("待人工處理", stats["review_unmatched"]),
         )
     )
     cards = []
@@ -173,7 +192,7 @@ def render_html(result: dict, title: str = "Log 告警分類報告") -> str:
         f'<p class="meta">來源：{esc("、".join(stats["sources"]))}｜去重時間窗 {stats["dedup_window_seconds"]} 秒｜'
         f'工具版本 {esc(stats["tool_version"])}</p>'
         f'<p class="notice">{esc(ADVISORY_NOTICE)}</p>'
-        f'<div class="tiles">{tiles}</div>'
+        f'<div class="tiles">{tiles}</div>{_review_block(events)}'
         '<div class="grid2"><section><h2>各嚴重度的 log 行數</h2><div class="panel">'
         f'{_bar_rows(stats["lines_by_level"], list(reversed(LEVELS)))}</div></section>'
         '<section><h2>各優先級的事件數</h2><div class="panel">'

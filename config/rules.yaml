@@ -42,8 +42,24 @@ event_rules:
     canonical: 'Hardware Module Fault'
     cause: '板卡、風扇或模組硬體異常'
     action: '比對硬體狀態與備品，安排更換'
+  - id: E-CORE-001
+    pattern: '(N2|S1)\b\S* connection (refused|lost)|no heartbeat from|association with peer failed|\b(MME|AMF)\b.*(not|n.t) connected'
+    category: transmission
+    scope: site
+    min_level: CRITICAL
+    canonical: 'Transmission Link Down (Core Interface)'
+    cause: '基地台與核心網，或控制面與使用者面之間的連線中斷'
+    action: '確認傳輸路徑與對端網元狀態，再檢查介面位址與連線設定'
+  - id: E-CAP-001
+    pattern: '\blimit reached|maximum number of .*(reached|connected)'
+    category: capacity
+    scope: service
+    min_level: WARNING
+    canonical: 'Capacity Limit Reached'
+    cause: '接入數量達到設定或授權上限'
+    action: '確認目前數量與上限設定，評估擴充或分流'
   - id: E-CELL-001
-    pattern: 'cell.*(down|offline)|S1.*(down|fail)'
+    pattern: 'cell.*(down|offline)|S1.*(down|fail)|\bNG-?Setup.*fail'
     category: cell
     scope: device
     min_level: ERROR
@@ -90,6 +106,16 @@ event_rules:
     canonical: 'Configuration Changed'
     cause: '設備組態被修改'
     action: '比對變更單，確認是否為授權變更'
+
+# 人工判斷流程。門檻為初始值，依實際累積情況調整。
+review:
+  min_level: WARNING               # 規則未命中且達此嚴重度者列入待人工處理
+  spot_check_percent: 10           # 已分類事件的抽查比例（%），至少 1 筆；設為 0 則停用
+  promote:
+    min_cases: 20                  # 同一特徵至少累積的人工判斷筆數
+    min_agreement: 0.95            # 判斷一致率
+    min_hosts: 2                   # 至少出現在幾台設備
+    min_observed: 5                # 進入觀察後，需再有幾筆判斷且全部一致
 
 # 銜接 OSS Alarm Intelligence 的匯出設定
 bridge:

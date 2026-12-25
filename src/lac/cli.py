@@ -6,8 +6,8 @@ import json
 import sys
 from pathlib import Path
 
-from . import ADVISORY_NOTICE, bridge, classifier, evaluate, llm, migrate, outputs, store
-from .pipeline import load_rules
+from . import ADVISORY_NOTICE, bridge, classifier, evaluate, llm, migrate, outputs, review, store
+from .pipeline import DEFAULT_RULES, load_rules
 from .samples import write_samples
 from .service import analyze_texts
 
@@ -46,6 +46,7 @@ def cmd_analyze(args) -> int:
     outputs.write_csv(result["events"], out / "events.csv")
     outputs.write_json(result, out / "events.json")
     outputs.write_html(result, out / "report.html")
+    review.write_queue(result["events"], out / "review_queue.csv")
     conn = store.connect(out / "lac.db")
     run_id = store.save_run(conn, result)
     conn.close()
@@ -61,6 +62,7 @@ def cmd_analyze(args) -> int:
     if manifest:
         print(f"平台匯入檔：{manifest['exported_rows']} 筆，{len(manifest['files'])} 個檔案，"
               f"低於 {manifest['min_level']} 而略過 {manifest['skipped_below_min_level']} 筆")
+    print(f"待人工處理：{stats['review_unmatched']} 筆，另抽查 {stats['review_spot_check']} 筆（review_queue.csv）")
     print(f"輸出目錄：{out}")
     print(ADVISORY_NOTICE)
     return 0
@@ -116,6 +118,32 @@ def cmd_push(args) -> int:
     return 1 if result["rejected"] else 0
 
 
+def cmd_review(args) -> int:
+    cfg, ledger = load_rules(args.rules), Path(args.ledger)
+    try:
+        if args.action == "import":
+            done = review.import_decisions(Path(args.file), ledger, cfg)
+            print(f"新增 {done['added']} 筆，未填 {done['blank']} 筆，先前已匯入 {done['repeated']} 筆")
+            for event_id in done["conflicts"]:
+                print(f"與既有判斷不同，保留原紀錄：{event_id}", file=sys.stderr)
+            return 1 if done["conflicts"] else 0
+        if args.action == "approve":
+            target = Path(args.rules or DEFAULT_RULES).with_name("learned.yaml")
+            entry = review.approve(args.signature, args.mode, args.by, review.load_ledger(ledger), cfg, target)
+            print(f"已設為 {entry['mode']}：{entry['signature']}")
+            return 0
+        rows = review.status(review.load_ledger(ledger), cfg)
+    except (OSError, review.ReviewError) as exc:
+        print(f"人工判斷流程：{exc}", file=sys.stderr)
+        return 2
+    if not rows:
+        print("尚無人工判斷紀錄")
+    for row in rows:
+        print(f"  {row['cases']:>3} 筆  {row['category']:<16} 一致 {row['agreement']:>4.0%}  {row['state']}\n"
+              f"       特徵：{row['signature']}")
+    return 0
+
+
 def _add_llm_options(parser) -> None:
     parser.add_argument("--llm-model", nargs="?", const=classifier.DEFAULT_MODEL, default=None,
                         help=f"啟用 LLM API 分類，省略名稱時採用 {classifier.DEFAULT_MODEL}；"
@@ -150,6 +178,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", default="out")
     _add_llm_options(p)
     p.set_defaults(func=cmd_evaluate)
+
+    p = sub.add_parser("review", help="人工判斷流程：匯入判斷、檢視累積情況、核准自動分類")
+    actions = p.add_subparsers(dest="action", required=True)
+    for name, text in (("import", "匯入填好的 review_queue.csv"), ("status", "各特徵的累積情況與可進行的下一步"),
+                       ("approve", "核准進入觀察或自動分類，或停用")):
+        a = actions.add_parser(name, help=text)
+        a.add_argument("--ledger", default="review/decisions.csv", help="判斷紀錄檔")
+        a.add_argument("--rules", default=None)
+        a.set_defaults(func=cmd_review)
+        if name == "import":
+            a.add_argument("--file", default="out/review_queue.csv")
+        if name == "approve":
+            a.add_argument("--signature", required=True)
+            a.add_argument("--mode", required=True, choices=review.MODES)
+            a.add_argument("--by", required=True, help="核准人")
 
     p = sub.add_parser("migrate", help="把資料庫全部內容搬到空的目標資料庫並逐表核對")
     p.add_argument("--from", dest="source", required=True, help="SQLite 檔案路徑或 postgresql://")

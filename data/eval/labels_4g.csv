@@ -1,0 +1,8 @@
+id,error_code,message,expected_category,also_accept,ambiguous,label_note,reviewed_by
+E01,,"eNB-S1[10.20.0.21] connection refused!!!",transmission,cell,Y,基地台與核心網斷線；Open5GS eb17109 src/mme/mme-sm.c,
+E02,,"No Heartbeat from SGW-U [10.20.1.6]:8805",transmission,,,控制面收不到使用者面設備的心跳；Open5GS eb17109 src/sgwc/pfcp-sm.c,
+E03,,"S1-Setup failure: configured eNB limit reached",capacity,,,基地台數量達設定上限，拒絕接入；Open5GS eb17109 src/mme/s1ap-handler.c,
+E04,,"S1-Setup failure: no advertised PLMN is served",cell,,,PLMN 設定不符，基地台無法接入；Open5GS eb17109 src/mme/s1ap-handler.c,
+E05,,"S1-Setup failure: no advertised TAI matches mme.tai",cell,,,TAC 設定不符，基地台無法接入；Open5GS eb17109 src/mme/s1ap-handler.c,
+E06,,"Authentication failure(MAC failure)",security,,,用戶認證失敗；Open5GS eb17109 src/mme/emm-sm.c,
+E07,,"Maximum number of connected UEs 64 connected to the eNB. Ignoring PRACH",capacity,,,連線用戶數達上限，拒絕新用戶；srsRAN_4G 9d2aac7 srsenb/src/stack/mac/mac.cc,

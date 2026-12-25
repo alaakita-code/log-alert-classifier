@@ -152,6 +152,14 @@ def test_label_files_are_valid_and_cover_every_category(cfg):
     assert all(r["reviewed_by"] for r in telecom)
 
 
+def test_5g_and_4g_label_files_are_paired_and_sourced(cfg):
+    """前六筆為相同狀況的 5G 與 4G 訊息，標註必須一致；每筆都要有程式碼出處。"""
+    nr, lte = (evaluate.load_labels(f"data/eval/labels_{name}.csv", cfg) for name in ("5g", "4g"))
+    assert len(nr) == len(lte) == 7
+    assert [evaluate.accepted(r) for r in nr[:6]] == [evaluate.accepted(r) for r in lte[:6]]
+    assert all("src/" in r["label_note"] or "srsenb/" in r["label_note"] for r in nr + lte)
+
+
 def test_score_counts_missing_answer_as_wrong():
     rows = [{"id": str(i), "message": "m", "expected_category": c, "ambiguous": ""}
             for i, c in enumerate(["power", "power", "cell", "other"])]

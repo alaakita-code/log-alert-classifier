@@ -57,6 +57,9 @@ jobs:
         run: |
           python -m lac evaluate --out out
           python -m lac evaluate --labels data/eval/labels_telecom.csv --out out/telecom
+          python -m lac evaluate --labels data/eval/labels_5g.csv --out out/5g
+          python -m lac evaluate --labels data/eval/labels_4g.csv --out out/4g
+          python -m lac evaluate --labels data/eval/labels_holdout.csv --out out/holdout
       - name: Analyse sample logs
         env:
           PYTHONPATH: src

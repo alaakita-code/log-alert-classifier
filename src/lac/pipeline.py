@@ -31,6 +31,8 @@ def load_rules(path: str | Path | None = None) -> dict:
         if rule["scope"] not in cfg["scope_score"]:
             raise ValueError(f"規則 {rule['id']} 的 scope 不在 scope_score 定義內")
         rule["_re"] = re.compile(rule["pattern"], re.IGNORECASE)
+    from . import classifier, review      # 延後載入，避免循環引用
+    cfg["_learned"] = review.load_learned(path.with_name("learned.yaml"), set(classifier.categories(cfg)))
     cfg["_site_re"] = re.compile(cfg["site_id_pattern"])
     return cfg
 
@@ -154,7 +156,8 @@ def annotate(events: list[dict], cfg: dict) -> list[dict]:
         else:
             span = f"{ev['first_seen']} 1 筆"
         ev["summary"] = f"{ev['host']} 出現「{title}」{code}，{span}。"
-        ev["possible_cause"] = rule["cause"] if rule else "尚無對應規則，需人員判讀原始訊息。"
+        ev["possible_cause"] = (rule["cause"] if rule else "依人工判斷紀錄分類，未另行說明原因。" if ev["rule_id"]
+                                else "尚無對應規則，需人員判讀原始訊息。")
         ev["suggested_action"] = rule["action"] if rule else "檢視原始 log 前後文，確認是否需要新增規則。"
         ev["summary_source"] = "rule"
         ev["advisory"] = True
@@ -163,6 +166,11 @@ def annotate(events: list[dict], cfg: dict) -> list[dict]:
 
 
 def run(records: list[dict], cfg: dict) -> tuple[list[dict], list[dict]]:
-    """完整流程：分類 → 去重聚合 → 優先序 → 輔助說明。回傳（事件, 逐筆分類結果）。"""
+    """完整流程：分類 → 去重聚合 → 優先序 → 輔助說明 → 標出待人工處理。回傳（事件, 逐筆分類結果）。"""
+    from . import review
     classified = [classify(r, cfg) for r in records]
-    return annotate(prioritize(aggregate(classified, cfg), cfg), cfg), classified
+    events = aggregate(classified, cfg)
+    review.apply_learned(events, cfg)
+    events = annotate(prioritize(events, cfg), cfg)
+    review.mark(events, cfg)
+    return events, classified
