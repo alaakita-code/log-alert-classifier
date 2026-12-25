@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: lac
+          POSTGRES_DB: lac
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U lac" --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      PGHOST: localhost
+      PGUSER: lac
+      PGDATABASE: lac
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out OSS Alarm Intelligence for the contract test
+        uses: actions/checkout@v4
+        with:
+          repository: alaakita-code/oss-alarm-intelligence
+          path: platform
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r requirements-dev.txt
+      - name: Run tests
+        env:
+          OSS_ALARM_REPO: ${{ github.workspace }}/platform
+          LAC_TEST_PG: postgresql://
+        run: >-
+          pytest -v -rs --cov=lac --cov-report=term-missing --cov-report=xml:out/coverage.xml
+          --html=out/pytest-report.html --self-contained-html
+      - name: Evaluate rule classification (no API key)
+        env:
+          PYTHONPATH: src
+        run: python -m lac evaluate --out out
+      - name: Analyse sample logs
+        env:
+          PYTHONPATH: src
+        run: |
+          python -m lac samples --out samples
+          python -m lac analyze samples/app.log samples/network_device.log samples/syslog.log --out out --year 2026
+      - name: Migrate SQLite to PostgreSQL
+        env:
+          PYTHONPATH: src
+        run: python -m lac migrate --from out/lac.db --to postgresql://
+      - uses: actions/upload-artifact@v4
+        with:
+          name: report-py${{ matrix.python-version }}
+          path: out/
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create a throwaway database password
+        run: echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" > .env
+      - name: Build and start
+        run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Analyse sample logs through the API
+        run: |
+          curl -fsS -F files=@samples/app.log -F files=@samples/network_device.log -F files=@samples/syslog.log \
+            "http://127.0.0.1:8000/analyze?year=2026" -o /dev/null
+          docker compose restart api
+          docker compose up -d --wait api
+          curl -fsS "http://127.0.0.1:8000/events?priority=P1" | python3 -c "import json,sys; assert json.load(sys.stdin)['count'] == 3"
+      - name: Back up and rehearse a restore
+        run: docker compose exec -T db sh /scripts/backup_drill.sh
+      - if: failure()
+        run: docker compose logs --tail 80

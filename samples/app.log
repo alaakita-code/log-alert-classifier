@@ -1,0 +1,34 @@
+2026-11-16 08:00:10,120 INFO [alarm-api] host=TPE-OSS-APP01 request completed in 40 ms
+2026-11-16 08:01:00,120 INFO [alarm-api] host=TPE-OSS-APP01 request completed in 41 ms
+{"timestamp": "2026-11-16T08:01:15+08:00", "level": "error", "host": "TPE-A03-BBU01", "message": "Cell 3 offline, S1 link down"}
+2026-11-16 08:01:50,120 INFO [alarm-api] host=TPE-OSS-APP01 request completed in 42 ms
+2026-11-16 08:02:11,120 ERROR [alarm-api] host=TPE-OSS-APP01 code=DB-1001 database timeout after 30000 ms
+2026-11-16 08:02:26,120 ERROR [alarm-api] host=TPE-OSS-APP01 code=DB-1001 database timeout after 30001 ms
+2026-11-16 08:02:30,120 WARN [kpi-worker] host=TPE-OSS-APP02 retry 1/5 fetching counters
+2026-11-16 08:02:40,120 INFO [alarm-api] host=TPE-OSS-APP01 request completed in 43 ms
+2026-11-16 08:02:41,120 ERROR [alarm-api] host=TPE-OSS-APP01 code=DB-1001 database timeout after 30002 ms
+2026-11-16 08:02:56,120 ERROR [alarm-api] host=TPE-OSS-APP01 code=DB-1001 database timeout after 30003 ms
+2026-11-16 08:03:10,120 WARN [kpi-worker] host=TPE-OSS-APP02 retry 2/5 fetching counters
+2026-11-16 08:03:11,120 ERROR [alarm-api] host=TPE-OSS-APP01 code=DB-1001 database timeout after 30004 ms
+2026-11-16 08:03:26,120 ERROR [alarm-api] host=TPE-OSS-APP01 code=DB-1001 database timeout after 30005 ms
+2026-11-16 08:03:30,120 INFO [alarm-api] host=TPE-OSS-APP01 request completed in 44 ms
+2026-11-16 08:03:41,120 ERROR [alarm-api] host=TPE-OSS-APP01 code=DB-1001 database timeout after 30006 ms
+2026-11-16 08:03:50,120 WARN [kpi-worker] host=TPE-OSS-APP02 retry 3/5 fetching counters
+2026-11-16 08:03:56,120 ERROR [alarm-api] host=TPE-OSS-APP01 code=DB-1001 database timeout after 30007 ms
+{"timestamp": "2026-11-16T08:04:00+08:00", "level": "error", "host": "TPE-OSS-APP02", "code": "KPI-2040", "message": "export job failed token=example-only"}
+2026-11-16 08:04:11,120 ERROR [alarm-api] host=TPE-OSS-APP01 code=DB-1001 database timeout after 30008 ms
+2026-11-16 08:04:20,120 CRITICAL [alarm-api] host=TPE-OSS-APP01 connection pool exhausted
+2026-11-16 08:04:20,120 INFO [alarm-api] host=TPE-OSS-APP01 request completed in 45 ms
+2026-11-16 08:04:26,120 ERROR [alarm-api] host=TPE-OSS-APP01 code=DB-1001 database timeout after 30009 ms
+2026-11-16 08:04:30,120 WARN [kpi-worker] host=TPE-OSS-APP02 retry 4/5 fetching counters
+2026-11-16 08:04:41,120 ERROR [alarm-api] host=TPE-OSS-APP01 code=DB-1001 database timeout after 30010 ms
+2026-11-16 08:04:56,120 ERROR [alarm-api] host=TPE-OSS-APP01 code=DB-1001 database timeout after 30011 ms
+2026-11-16 08:05:10,120 INFO [alarm-api] host=TPE-OSS-APP01 request completed in 46 ms
+2026-11-16 08:05:11,120 ERROR [alarm-api] host=TPE-OSS-APP01 code=DB-1001 database timeout after 30012 ms
+2026-11-16 08:05:26,120 ERROR [alarm-api] host=TPE-OSS-APP01 code=DB-1001 database timeout after 30013 ms
+2026-11-16 08:05:41,120 ERROR [alarm-api] host=TPE-OSS-APP01 code=DB-1001 database timeout after 30014 ms
+2026-11-16 08:06:00,120 INFO [alarm-api] host=TPE-OSS-APP01 request completed in 47 ms
+{"timestamp": "2026-11-16T08:06:40+08:00", "level": "info", "host": "TPE-OSS-APP02", "message": "nightly report generated"}
+2026-11-16 08:08:20,120 ERROR [alarm-api] host=TPE-OSS-APP01 code=DB-1001 database timeout after 30000 ms
+2026-11-16 08:08:40,120 ERROR [alarm-api] host=TPE-OSS-APP01 code=DB-1001 database timeout after 30000 ms
+2026-11-16 08:09:00,120 ERROR [alarm-api] host=TPE-OSS-APP01 code=DB-1001 database timeout after 30000 ms

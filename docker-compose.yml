@@ -1,0 +1,48 @@
+# 啟動前先建立 .env，內容見 .env.example。
+x-database: &database
+  LAC_DB: postgresql://
+  PGHOST: db
+  PGUSER: lac
+  PGDATABASE: lac
+  PGPASSWORD: ${POSTGRES_PASSWORD:?請先在 .env 設定 POSTGRES_PASSWORD}
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: lac
+      POSTGRES_DB: lac
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?請先在 .env 設定 POSTGRES_PASSWORD}
+      PGUSER: lac
+      PGDATABASE: lac
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - backups:/backups
+      - ./scripts:/scripts:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U lac -d lac"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  api:
+    build: .
+    environment:
+      <<: *database
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["lac-data:/data"]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  dashboard:
+    build: .
+    command: ["streamlit", "run", "dashboard.py", "--server.port", "8501", "--server.address", "0.0.0.0"]
+    ports: ["127.0.0.1:8501:8501"]
+volumes:
+  lac-data:
+  pg-data:
+  backups:

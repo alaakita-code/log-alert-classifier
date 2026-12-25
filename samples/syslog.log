@@ -1,0 +1,30 @@
+<30>Nov 16 08:00:30 TPE-OSS-APP02 systemd[1]: Started Session cleanup service.
+<38>Nov 16 08:01:02 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51000 ssh2
+<38>Nov 16 08:01:11 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51001 ssh2
+<38>Nov 16 08:01:20 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51002 ssh2
+<38>Nov 16 08:01:29 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51003 ssh2
+<30>Nov 16 08:01:30 TPE-OSS-APP02 systemd[1]: Started Session cleanup service.
+<38>Nov 16 08:01:38 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51004 ssh2
+<38>Nov 16 08:01:47 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51005 ssh2
+--- log rotated ---
+<38>Nov 16 08:01:56 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51006 ssh2
+<86>Nov 16 08:02:00 TPE-OSS-DB01 sudo: ops : TTY=pts/0 ; COMMAND=/usr/bin/psql password=Example-Only-Value
+<38>Nov 16 08:02:05 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51007 ssh2
+<38>Nov 16 08:02:14 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51008 ssh2
+<38>Nov 16 08:02:23 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51009 ssh2
+<30>Nov 16 08:02:30 TPE-OSS-APP02 systemd[1]: Started Session cleanup service.
+<38>Nov 16 08:02:32 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51010 ssh2
+<38>Nov 16 08:02:41 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51011 ssh2
+<38>Nov 16 08:02:50 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51012 ssh2
+<38>Nov 16 08:02:59 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51013 ssh2
+<38>Nov 16 08:03:08 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51014 ssh2
+<11>Nov 16 08:03:10 TPE-OSS-APP01 kernel: EXT4-fs error: No space left on device
+<38>Nov 16 08:03:17 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51015 ssh2
+<38>Nov 16 08:03:26 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51016 ssh2
+<30>Nov 16 08:03:30 TPE-OSS-APP02 systemd[1]: Started Session cleanup service.
+<38>Nov 16 08:03:35 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51017 ssh2
+<38>Nov 16 08:03:44 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51018 ssh2
+<38>Nov 16 08:03:53 TPE-OSS-APP01 sshd[2211]: Failed password for invalid user admin from 203.0.113.7 port 51019 ssh2
+<28>Nov 16 08:04:10 TPE-OSS-DB01 postgres[901]: checkpoint timeout, retry scheduled
+<30>Nov 16 08:04:30 TPE-OSS-APP02 systemd[1]: Started Session cleanup service.
+Nov 16 corrupted line without fields

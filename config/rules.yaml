@@ -1,0 +1,95 @@
+# 分類、去重與優先序規則（單一來源）。修改後執行 pytest 確認。
+version: 1
+
+dedup_window_seconds: 300          # 同一設備、同一錯誤在此秒數內只產生一筆事件
+default_utc_offset: "+08:00"       # log 時間未帶時區時採用
+site_id_pattern: '^([A-Z]{3}-[A-Z]\d{2})'   # 由 host 取出站點代碼；不符合時以 host 本身為站點
+
+severity_score: {CRITICAL: 100, ERROR: 60, WARNING: 30, INFO: 5}
+frequency_score_cap: 30            # 頻率分數上限，計算式為 10 × log2(次數)
+scope_score: {site: 16, service: 8, device: 0}
+related_host_score: 8              # 同站點、同類別、時間重疊的其他設備，每台加分
+related_host_cap: 24
+priority_tiers: {P1: 120, P2: 80, P3: 40}   # 分數達門檻即歸入該級，其餘為 P4
+
+# 事件規則：由上而下，第一條符合者生效。pattern 比對「錯誤碼＋訊息」，不分大小寫。
+# min_level 只會把嚴重度往上調，不會往下降。
+event_rules:
+  - id: E-TX-001
+    pattern: '(LINK|LINEPROTO)-\d-UPDOWN.*down|transmission.*(down|fail)|backhaul.*(down|loss)'
+    category: transmission
+    scope: site
+    min_level: CRITICAL
+    canonical: 'Transmission Link Down'
+    cause: '傳輸鏈路或對端設備中斷，同站點其他告警可能為連帶結果'
+    action: '先確認傳輸線路與對端埠狀態，再處理同站點其他告警'
+  - id: E-PWR-001
+    pattern: 'power.*(fail|loss)|PWR-\d-|mains.*(fail|loss)|battery.*(low|discharg)'
+    category: power
+    scope: site
+    min_level: CRITICAL
+    canonical: 'Power Supply Failure'
+    cause: '市電中斷或電源模組異常，站點可能改由電池供電'
+    action: '確認市電與電池備援剩餘時間，必要時安排現場處理'
+  - id: E-HW-001
+    pattern: 'hardware.*fault|(FAN|ENVMON|MODULE)-\d-.*(FAIL|FAULT)|board.*(fault|fail)'
+    category: hardware
+    scope: device
+    min_level: ERROR
+    canonical: 'Hardware Module Fault'
+    cause: '板卡、風扇或模組硬體異常'
+    action: '比對硬體狀態與備品，安排更換'
+  - id: E-CELL-001
+    pattern: 'cell.*(down|offline)|S1.*(down|fail)'
+    category: cell
+    scope: device
+    min_level: ERROR
+    canonical: 'Cell Offline'
+    cause: '小區離線，常見上游原因為傳輸或電力異常'
+    action: '先檢查同站點是否有傳輸或電力事件，再判斷是否為獨立故障'
+  - id: E-DB-001
+    pattern: 'DB-\d+|database.*(timeout|unavailable|refused)|connection pool exhausted'
+    category: database
+    scope: service
+    min_level: ERROR
+    canonical: 'Database Connection Error'
+    cause: '資料庫連線逾時或連線池耗盡'
+    action: '檢查資料庫負載、連線數上限與近期部署變更'
+  - id: E-AUTH-001
+    pattern: 'failed password|authentication fail|invalid user|SEC_LOGIN-\d-LOGIN_FAILED'
+    category: security
+    scope: device
+    min_level: WARNING
+    canonical: 'Authentication Failure'
+    cause: '登入失敗，可能為帳密錯誤或嘗試性登入'
+    action: '確認來源位址是否為已知維運來源，短時間大量出現時通報資安窗口'
+  - id: E-DISK-001
+    pattern: 'no space left|disk.*(full|9\d%)|filesystem.*full'
+    category: capacity
+    scope: device
+    min_level: ERROR
+    canonical: 'Disk Space Exhausted'
+    cause: '磁碟空間不足'
+    action: '清理暫存與舊 log，檢查 logrotate 設定'
+  - id: E-CPU-001
+    pattern: 'CPUHOG|cpu.*(high|threshold)|SYS-\d-CPU'
+    category: capacity
+    scope: device
+    min_level: WARNING
+    canonical: 'High CPU Utilization'
+    cause: 'CPU 使用率超過門檻'
+    action: '確認高負載程序與流量是否異常'
+  - id: E-CFG-001
+    pattern: 'SYS-5-CONFIG_I|configuration changed|config.*(saved|modified)'
+    category: change
+    scope: device
+    min_level: INFO
+    canonical: 'Configuration Changed'
+    cause: '設備組態被修改'
+    action: '比對變更單，確認是否為授權變更'
+
+# 銜接 OSS Alarm Intelligence 的匯出設定
+bridge:
+  min_level: WARNING               # 低於此嚴重度的事件不匯出
+  max_rows_per_file: 5000          # 平台單批上限
+  severity_map: {CRITICAL: critical, ERROR: major, WARNING: warning, INFO: warning}

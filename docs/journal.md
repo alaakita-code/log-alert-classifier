@@ -1,0 +1,43 @@
+## 2026-12-26 — v1.1.0a3:使用者環境驗證與儀表板修正
+
+- 使用者環境(Windows,Docker 29.10.2)以 v1.1.0a2 驗證:pytest 61 通過 9 略過;範例分析 96 行、23 筆事件;api 與 db 健康檢查通過;/analyze 回應 200;重啟 API 後 P1 仍為 3 筆;備份還原演練四張資料表相符。
+- 儀表板:圖表可縮放,座標會偏離 0(出現負值刻度);改用固定座標的規格,並依嚴重程度排序。
+- 儀表板清單改為中文欄名,事件說明移到前段。
+- 新增 tests/test_dashboard_view.py(3 項)。v1.1.0a3 儀表板已於使用者環境以桌機寬度確認,截圖存於 docs/images;手機寬度待確認。
+
+## 2026-12-26 — v1.1.0a2:PostgreSQL、搬遷核對與備份還原演練
+
+- store.py 改為依目標字串支援 SQLite 與 PostgreSQL;新增 migrate.py、scripts/backup_drill.sh、.env.example、.gitattributes、tests/test_store.py(17 項)。
+- docker-compose.yml 新增 db 服務與健康檢查,API 改用 PostgreSQL,連接埠改為只開放本機。
+- parsers.py 將 NUL 與不成對代理字元換成替代字元;此類字元會使資料庫寫入失敗。
+- pytest 69 通過 1 略過;PostgreSQL 測試經 libpq 轉接程式對 PostgreSQL 16 執行,psycopg 驅動待確認。
+- 備份還原演練通過;還原後竄改資料時正確判定不符並以結束碼 1 結束。
+- 破壞測試 4 項均被攔下:編號未接續、略過搬遷核對、未處理 NUL、參數符號轉換不完整。
+- CI 新增 PostgreSQL 服務、搬遷步驟與 Docker 工作,尚未在 GitHub 執行。
+
+## 2026-12-26 — v1.1.0a1:LLM 類別建議與準確率評測
+
+- 新增 src/lac/classifier.py、src/lac/evaluate.py、data/eval/labels.csv(54 筆,標註草稿)、tests/test_classifier.py(19 項)。
+- 事件新增 llm_category、llm_reason、llm_source 三欄,附加於 CSV 與 JSON 末端;HTML 報告僅在有建議時顯示。
+- 相同輸入比對 v1.0.0:23 筆事件的既有欄位與平台匯出檔完全一致。
+- pytest 52 通過 1 略過(test_api);平台合約測試以 c7a69c3 執行。
+- 破壞測試 4 項均被攔下:略過遮蔽、覆寫 category、錯誤訊息外洩金鑰、無回覆不計入分母。
+- 規則準確率 21/54(38.9%),標註未經人工覆核,數值為暫定。
+- 未執行:真實 Gemini API、FastAPI、Docker、GitHub Actions、PostgreSQL。
+
+## 2026-11-16 — log-alert-classifier v1.0.0 建立並與 OSS Alarm Intelligence 銜接
+
+- 新增專案 log-alert-classifier:src/lac 十二個檔案、config/rules.yaml(9 條事件規則)、dashboard.py、Dockerfile、docker-compose.yml、.github/workflows/ci.yml。
+- 模擬 log 三份共 96 行:已解析 94、無法解析 2、去重後事件 23(P1 3、P2 4、P3 8、P4 8)。
+- 銜接方式定為檔案合約:匯出 site_id/description/severity/timestamp,單批 5000 筆拆檔;平台 repo 未修改。
+- 合約測試以平台 repo c7a69c3 的 csv_parse.js、normalize.js、rca_engine.js 執行:16 筆全數正規化成功,R-TX-001/R-PWR-001/R-HW-001/R-CELL-001 命中,TPE-A03 五筆事件併為一筆 Incident,根因 R-TX-001。
+- pytest:設定 OSS_ALARM_REPO 時 33 通過 1 略過;未設定時 32 通過 2 略過。
+- 破壞測試兩項皆被攔下:canonical 改名使合約測試失敗;去重時間窗改為 1 秒使 6 項測試失敗。
+- HTML 報告於 390 與 1280 寬度以無頭瀏覽器檢查,無橫向捲動。
+- 未執行:FastAPI 服務與 test_api、Streamlit、Docker 建置、GitHub Actions、Ollama、對正式平台的 push、Python 3.11。
+- 未執行:alaakita-verify(交付物非 AlaAkita 單檔 HTML 工具)、lesson_counter.py(需於治理 repo 執行)。
+- 平台 repo 最後提交為 2026-07-15,且不含 workers/routes/analytics.js;已部署版本是否與 repo 一致待確認。
+- 合約測試初版傳入規則引擎的欄位名稱為 raw_text,平台 consumer 實際以 text 傳入,導致根因全數落入 R-DEFAULT;比對 workers/consumer.js 後修正測試的欄位對應 [錯誤:contract-field-mapping]
+- README 改為九段固定結構(Problem Statement、Architecture、Tech Stack、Features、How to Run、Testing、CI/CD、Results、Future Improvements);原有的驗證狀態表與規劃差異表保留並移入對應段落。
+- 新增 docs/images 報告截圖 2 張(桌機、手機);Streamlit 截圖未擷取,待確認。
+- CI 加入 pytest-cov 與 pytest-html 參數;覆蓋率數值與測試報告未於建置環境產生,待確認。

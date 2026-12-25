@@ -1,0 +1,167 @@
+"""命令列介面：python -m lac <指令>"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import ADVISORY_NOTICE, bridge, classifier, evaluate, llm, migrate, outputs, store
+from .pipeline import load_rules
+from .samples import write_samples
+from .service import analyze_texts
+
+
+def cmd_samples(args) -> int:
+    for path in write_samples(Path(args.out)):
+        print(f"已產生 {path}")
+    return 0
+
+
+def cmd_analyze(args) -> int:
+    cfg = load_rules(args.rules)
+    sources = {}
+    for name in args.files:
+        path = Path(name)
+        if not path.is_file():
+            print(f"找不到檔案：{name}", file=sys.stderr)
+            return 2
+        sources[path.name] = path.read_text(encoding="utf-8", errors="replace")
+    result = analyze_texts(sources, cfg, year=args.year)
+    if args.ollama_model:
+        done = llm.apply(result["events"], args.ollama_model, args.ollama_url, args.ollama_top)
+        print(f"Ollama 改寫說明：成功 {done} 筆，其餘保留規則式說明")
+
+    if args.llm_model:
+        try:
+            done = classifier.apply(result["events"], cfg, args.llm_model, args.llm_url)
+        except classifier.LLMError as exc:
+            done = {"sent": 0, "done": 0, "errors": [str(exc)]}
+        print(f"LLM 類別建議：送出 {done['sent']} 筆，取得 {done['done']} 筆")
+        for problem in done["errors"]:
+            print(f"LLM 錯誤（其餘結果不受影響）：{problem}", file=sys.stderr)
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    outputs.write_csv(result["events"], out / "events.csv")
+    outputs.write_json(result, out / "events.json")
+    outputs.write_html(result, out / "report.html")
+    conn = store.connect(out / "lac.db")
+    run_id = store.save_run(conn, result)
+    conn.close()
+    manifest = bridge.write_files(result["events"], cfg, out) if not args.no_bridge else None
+
+    stats = result["stats"]
+    print(f"run {run_id}：{stats['total_lines']} 行，已解析 {stats['parsed_lines']}，"
+          f"無法解析 {stats['unparsed_lines']}，去重後事件 {stats['event_count']}")
+    print("各優先級事件數：" + json.dumps(stats["events_by_priority"], ensure_ascii=False))
+    for ev in result["events"][: args.top]:
+        print(f"  {ev['rank']:>2}. {ev['priority']} {ev['level']:<8} 分數 {ev['priority_score']:>3} "
+              f"x{ev['count']:<3} {ev['host']} {ev['canonical'] or ev['sample_message'][:50]}")
+    if manifest:
+        print(f"平台匯入檔：{manifest['exported_rows']} 筆，{len(manifest['files'])} 個檔案，"
+              f"低於 {manifest['min_level']} 而略過 {manifest['skipped_below_min_level']} 筆")
+    print(f"輸出目錄：{out}")
+    print(ADVISORY_NOTICE)
+    return 0
+
+
+def cmd_evaluate(args) -> int:
+    cfg = load_rules(args.rules)
+    try:
+        report = evaluate.evaluate(evaluate.load_labels(args.labels, cfg), cfg, args.llm_model, args.llm_url)
+    except (OSError, ValueError, classifier.LLMError) as exc:
+        print(f"評測失敗：{exc}", file=sys.stderr)
+        return 2
+    evaluate.write_report(report, Path(args.out))
+    data = report["dataset"]
+    print(f"標註 {data['total']} 筆，已人工覆核 {data['reviewed']} 筆")
+    for name, res in report["results"].items():
+        print(f"  {name:<7} {res['correct']}/{res['total']}  準確率 {res['accuracy']:.1%}  無回覆 {res['no_answer']}")
+    for problem in report["llm_errors"]:
+        print(f"LLM 錯誤：{problem}", file=sys.stderr)
+    print(f"報告：{Path(args.out) / 'evaluation.md'}")
+    return 1 if report["llm_errors"] else 0
+
+
+def cmd_migrate(args) -> int:
+    try:
+        report = migrate.migrate(args.source, args.target)
+    except (migrate.MigrationError, RuntimeError) as exc:
+        print(f"搬遷失敗：{exc}", file=sys.stderr)
+        return 1
+    for item in report:
+        print(f"  {item['table']:<9} 來源 {item['source']:>6} 筆，目標 {item['target']:>6} 筆，"
+              f"內容相符（{item['sha256'][:12]}）")
+    print("搬遷完成，全部資料表核對相符")
+    return 0
+
+
+def cmd_push(args) -> int:
+    path = Path(args.file)
+    if not path.is_file():
+        print(f"找不到檔案：{args.file}", file=sys.stderr)
+        return 2
+    try:
+        response = bridge.push_file(args.url, path)
+    except OSError as exc:
+        print(f"送出失敗：{exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(response, ensure_ascii=False, indent=2))
+    return 0 if response.get("ok", True) else 1
+
+
+def _add_llm_options(parser) -> None:
+    parser.add_argument("--llm-model", nargs="?", const=classifier.DEFAULT_MODEL, default=None,
+                        help=f"啟用 LLM API 分類，省略名稱時採用 {classifier.DEFAULT_MODEL}；"
+                             f"金鑰由環境變數 {classifier.KEY_ENV} 提供")
+    parser.add_argument("--llm-url", default=classifier.DEFAULT_URL)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="lac", description="Log 解析、告警分類、去重與優先序")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("samples", help="產生模擬 log")
+    p.add_argument("--out", default="samples")
+    p.set_defaults(func=cmd_samples)
+
+    p = sub.add_parser("analyze", help="分析 log 並輸出 CSV、JSON、HTML、SQLite 與平台匯入檔")
+    p.add_argument("files", nargs="+")
+    p.add_argument("--out", default="out")
+    p.add_argument("--rules", default=None, help="規則檔路徑，預設 config/rules.yaml")
+    p.add_argument("--year", type=int, default=None, help="log 時間未帶年份時採用的年份")
+    p.add_argument("--top", type=int, default=10, help="終端機列出的事件筆數")
+    p.add_argument("--no-bridge", action="store_true", help="不產生平台匯入檔")
+    p.add_argument("--ollama-model", default=None, help="啟用 Ollama 改寫說明並指定模型名稱")
+    p.add_argument("--ollama-url", default="http://localhost:11434")
+    p.add_argument("--ollama-top", type=int, default=10)
+    _add_llm_options(p)
+    p.set_defaults(func=cmd_analyze)
+
+    p = sub.add_parser("evaluate", help="以標註資料計算規則、LLM 與混合式的分類準確率")
+    p.add_argument("--labels", default="data/eval/labels.csv")
+    p.add_argument("--rules", default=None)
+    p.add_argument("--out", default="out")
+    _add_llm_options(p)
+    p.set_defaults(func=cmd_evaluate)
+
+    p = sub.add_parser("migrate", help="把資料庫全部內容搬到空的目標資料庫並逐表核對")
+    p.add_argument("--from", dest="source", required=True, help="SQLite 檔案路徑或 postgresql://")
+    p.add_argument("--to", dest="target", required=True, help="SQLite 檔案路徑或 postgresql://")
+    p.set_defaults(func=cmd_migrate)
+
+    p = sub.add_parser("push", help="把平台匯入檔送到 OSS Alarm Intelligence 匯入端點")
+    p.add_argument("--url", required=True, help="完整端點網址，例如 https://<網域>/api/alarms/import")
+    p.add_argument("--file", required=True)
+    p.set_defaults(func=cmd_push)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

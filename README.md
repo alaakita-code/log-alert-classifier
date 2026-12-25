@@ -1,0 +1,405 @@
+# log-alert-classifier
+
+[![CI](https://github.com/alaakita-code/log-alert-classifier/actions/workflows/ci.yml/badge.svg)](https://github.com/alaakita-code/log-alert-classifier/actions/workflows/ci.yml)
+
+Log 解析、嚴重度分類、告警去重與優先序工具，並可把結果匯出給 OSS Alarm Intelligence 做站點關聯與 Incident 管理。
+
+*Parses syslog, application and network-device logs, classifies severity, de-duplicates repeated alerts into events, ranks them by priority, and exports the result as CSV, JSON, an HTML report, and an alarm file that the OSS Alarm Intelligence platform can import.*
+
+> 徽章指向 `alaakita-code/log-alert-classifier`。此 repo 名稱與首次工作流程執行結果待確認；repo 建立並完成第一次執行前，徽章不會顯示狀態。
+
+## Problem Statement｜解決的問題
+
+維運值班時，同一個故障會在設備與系統 log 中重複出現數十次，並夾雜大量一般訊息。人員需要逐行閱讀才能判斷先處理哪一項，容易延誤影響範圍最大的故障。
+
+本工具把原始 log 整理成「去重後、已排序」的事件清單：
+
+- 同一設備、同一錯誤在 5 分鐘內只產生一筆事件。
+- 依嚴重度、頻率與影響範圍計分，列出優先處理順序，計分組成全部可檢視。
+- 事件可匯入 OSS Alarm Intelligence，由平台接續做同站點關聯與根因判定。
+
+事件說明、可能原因與建議處理為輔助分析，僅供人員判讀參考，不作為自動決策依據。嚴重度、去重與優先序完全由規則計算，不經過語言模型。v1.1 起可選用 LLM API 為規則未命中的事件提出類別建議，建議獨立存放並標示待人工確認，不改變上述結果。
+
+## Architecture｜架構
+
+```mermaid
+flowchart LR
+  A[syslog] --> P
+  B[應用程式 log<br>文字與 JSON] --> P
+  C[網路設備 log] --> P
+  P[解析<br>parsers.py] --> K[分類 → 去重聚合 → 優先序 → 輔助說明<br>pipeline.py]
+  R[(config/rules.yaml)] --> K
+  K -. 規則未命中且達 WARNING .-> L[遮蔽 → LLM API → 回應驗證<br>classifier.py]
+  L -. 類別建議 .-> O1
+  L -. 類別建議 .-> O2
+  D[(data/eval/labels.csv)] --> V[準確率評測<br>evaluate.py]
+  K --> O1[events.csv／events.json]
+  K --> O2[report.html]
+  K --> O3[(SQLite 或 PostgreSQL<br>store.py)]
+  O3 -. 搬遷並逐表核對<br>migrate.py .-> PG[(PostgreSQL)]
+  PG -. backup_drill.sh .-> BK[備份檔與還原演練]
+  K --> O4[alarm_export_NNN.csv]
+  O4 --> X[OSS Alarm Intelligence<br>POST /api/alarms/import]
+  X --> Y[站點關聯、根因規則、Incident]
+  O3 --> F[FastAPI]
+  K --> S[Streamlit 儀表板]
+```
+
+| 階段 | 做法 |
+|---|---|
+| 解析 | regex 解析 syslog（RFC 3164，含或不含 PRI）、網路設備 log（`%FAC-SEV-MNEMONIC`）、應用程式文字 log；JSON 行以結構化方式解析。取出 timestamp、host、severity、message、error code |
+| 分類 | 來源嚴重度對應為 INFO、WARNING、ERROR、CRITICAL；`config/rules.yaml` 的事件規則只會把嚴重度往上調 |
+| 去重聚合 | 同一 host、同一錯誤（錯誤碼，無錯誤碼時用規則編號或訊息特徵），自首筆起算 300 秒內只產生一筆事件 |
+| 優先序 | 分數＝嚴重度＋頻率＋影響範圍，三個組成都保留在輸出中 |
+| 輔助說明 | 依規則檔產生事件說明、可能原因、建議處理 |
+| 機敏值遮蔽 | 訊息中的 password、token、secret、api_key、community、Bearer 值在解析時即換成 `****`，所有輸出與資料庫都不含原值 |
+
+### 資料庫、搬遷與備份
+
+| 項目 | 做法 |
+|---|---|
+| 選擇資料庫 | `store.connect()` 依目標字串判斷：`postgresql://` 為 PostgreSQL，其餘為 SQLite 檔案路徑 |
+| 連線資訊 | 由 `PGHOST`、`PGUSER`、`PGPASSWORD`、`PGDATABASE` 提供，密碼不出現在指令與連線字串 |
+| 交易 | 一次分析的四張資料表在同一交易寫入，失敗時全部取消 |
+| 搬遷 | `migrate()` 確認目標為空 → 複製 → 逐表比對筆數與 SHA-256 → 全部相符才提交；來源只讀取，runs 編號沿用並接續 |
+| 備份演練 | 備份後還原到臨時資料庫，逐表比對筆數與內容，最後移除臨時資料庫；不符時結束碼為 1 |
+| JSON 欄位型別 | 採 TEXT。資料只整筆讀出，查詢條件皆有獨立欄位，兩種資料庫可維持相同結構 |
+
+命令列 `analyze` 固定輸出 SQLite 檔；API 服務由 `LAC_DB` 決定。
+
+### LLM 類別建議（選用）
+
+| 步驟 | 函式 | 做法 |
+|---|---|---|
+| 挑選 | `select_targets()` | 只送規則未命中且嚴重度達 WARNING 的事件 |
+| 遮蔽 | `sanitize()` | 再次遮蔽機敏值，並移除 IP 與 MAC；不送出主機名稱欄位 |
+| 組請求 | `build_request()` | 每批 10 筆，以 JSON Schema 的 enum 限制可用類別；類別取自 `config/rules.yaml` 加上 `other` |
+| 呼叫 | `call_api()` | 429、500、503 與連線錯誤最多嘗試 3 次，間隔遞增 |
+| 驗證 | `parse_reply()` | 捨棄未知 id、重複 id 與清單外的類別 |
+| 寫入 | `apply()` | 只寫 `llm_category`、`llm_reason`、`llm_source` |
+
+任一批失敗時保留規則結果並列出錯誤，其他批次照常處理。訊息本文若含主機名稱或人名，不在自動遮蔽範圍；Gemini 免費方案的內容會用於改善其產品，真實環境的 log 不應以免費方案送出。
+
+### 優先序計分
+
+| 組成 | 計算 | 範圍 |
+|---|---|---|
+| 嚴重度 | CRITICAL 100、ERROR 60、WARNING 30、INFO 5 | 5–100 |
+| 頻率 | 10 × log2(事件內筆數)，上限 30 | 0–30 |
+| 影響範圍 | 規則的 scope（site 16、service 8、device 0）＋同站點、同類別、時間重疊的其他設備每台 8，上限 24 | 0–40 |
+
+分數 120 以上為 P1，80 以上 P2，40 以上 P3，其餘 P4。門檻與權重都在 `config/rules.yaml`。
+
+### 與 OSS Alarm Intelligence 的銜接
+
+兩個專案各自獨立部署，以檔案合約銜接；本專案不修改平台程式。
+
+| 項目 | 內容 |
+|---|---|
+| 分工 | 本專案負責 log 到事件；平台負責同站點事件關聯、根因規則與 Incident 狀態管理 |
+| 合約 | CSV 欄位 `site_id`、`description`、`severity`、`timestamp`；單批上限 5000 筆，超過自動拆檔 |
+| 嚴重度對應 | CRITICAL→critical、ERROR→major、WARNING→warning；INFO 不匯出 |
+| 站點代碼 | 由 host 依 `site_id_pattern` 取出（`TPE-A03-RTR01` → `TPE-A03`）；不符合者以 host 本身為站點 |
+| 根因規則命中 | 事件規則的 `canonical` 文字對應平台 `rca_rules.yaml` 的比對樣式（Transmission、Power、Hardware、Cell） |
+| 重複匯入 | 相同 log 重新分析會得到相同的三個鍵值欄位，平台的重複檢查可辨識 |
+
+匯入方式二選一：
+
+1. 在平台的「CSV 匯入」分頁上傳 `alarm_export_001.csv`。
+2. 命令列送出：`python -m lac push --url https://<平台網域>/api/alarms/import --file out/alarm_export_001.csv`
+
+### 專案結構
+
+```
+config/rules.yaml        分類、去重、優先序與平台匯出設定
+src/lac/parsers.py       log 解析與機敏值遮蔽
+src/lac/pipeline.py      分類、去重聚合、優先序、輔助說明
+src/lac/service.py       命令列、API、儀表板共用的分析進入點
+src/lac/outputs.py       CSV、JSON、HTML
+src/lac/store.py         SQLite 與 PostgreSQL
+src/lac/migrate.py       資料庫搬遷與核對
+scripts/backup_drill.sh  備份與還原演練
+src/lac/bridge.py        OSS Alarm Intelligence 匯出與送出
+src/lac/llm.py           選用的 Ollama 改寫
+src/lac/classifier.py    選用的 LLM API 類別建議
+src/lac/evaluate.py      分類準確率評測
+data/eval/labels.csv     評測用標註資料（虛構）
+src/lac/samples.py       模擬 log 產生器（內容固定）
+src/lac/api.py           FastAPI
+dashboard.py             Streamlit
+tests/                   pytest
+```
+
+## Tech Stack｜技術棧
+
+| 類別 | 使用項目 |
+|---|---|
+| 語言 | Python 3.11 以上 |
+| 資料處理 | pandas、regex（標準函式庫 `re`）、PyYAML |
+| 資料庫 | SQLite（標準函式庫 `sqlite3`）；PostgreSQL 16（`psycopg` 3） |
+| API | FastAPI、Uvicorn |
+| 儀表板 | Streamlit；另有不需安裝的單檔 HTML 報告 |
+| 測試 | pytest、pytest-cov、pytest-html；合約測試另需 Node.js 22 |
+| 容器 | Docker、Docker Compose |
+| CI | GitHub Actions |
+| 選用 | Ollama（本機語言模型，僅改寫說明文字）；Gemini API（類別建議，以標準函式庫 `urllib` 呼叫，無額外套件） |
+
+## Features｜功能
+
+- 解析三類 log 來源、四種格式：syslog、網路設備 log、應用程式文字 log、應用程式 JSON log。
+- 四級嚴重度分類：INFO、WARNING、ERROR、CRITICAL。
+- 告警去重與聚合：同一設備、同一錯誤 300 秒內只產生一筆事件，保留次數與首末時間。
+- 優先序計分與 P1–P4 分級，計分組成可檢視。
+- 規則式事件說明、可能原因、建議處理，並標明為輔助分析。
+- 機敏值遮蔽。
+- 無法解析的行不丟棄，列於報告與 JSON。
+- 輸出 CSV、JSON、單檔 HTML 報告、SQLite。
+- 匯出 OSS Alarm Intelligence 匯入檔，並可用 `push` 指令送出。
+- FastAPI 端點與 Streamlit 儀表板。
+- 選用 Ollama 改寫前 10 筆事件的說明。
+- 選用 LLM API 為規則未命中的事件提出類別建議。
+- 以標註資料計算規則、LLM 與混合式的準確率、各類別 precision／recall 與錯誤清單。
+
+HTML 報告（桌機寬度）：
+
+![HTML 報告：統計與優先處理清單](docs/images/report-priority-list.png)
+
+HTML 報告（手機寬度）：
+
+<img src="docs/images/report-mobile.png" alt="HTML 報告手機版面" width="320">
+
+Streamlit 儀表板（v1.1.0a3，內建模擬 log）：
+
+![儀表板：統計與圖表](docs/images/dashboard-overview.png)
+
+![儀表板：優先處理清單](docs/images/dashboard-priority-list.png)
+
+### API 端點
+
+| 端點 | 用途 |
+|---|---|
+| `GET /health` | 服務狀態 |
+| `POST /analyze` | 上傳一個或多個 log 檔（表單欄位 `files`），回傳統計與前 10 筆事件 |
+| `GET /events` | 最新一次分析的事件，可用 `level`、`priority`、`limit` 篩選 |
+| `GET /events/{event_id}` | 單一事件 |
+| `GET /export/alarms.csv` | 平台匯入 CSV |
+| `GET /report` | HTML 報告 |
+
+## How to Run｜執行方式
+
+### 本機
+
+需要 Python 3.11 以上。
+
+```bash
+python -m venv .venv
+# Windows：.venv\Scripts\activate    macOS／Linux：source .venv/bin/activate
+pip install -r requirements-dev.txt
+
+# 產生模擬 log 並分析（Windows PowerShell 請把 PYTHONPATH 設定改為 $env:PYTHONPATH="src"）
+export PYTHONPATH=src
+python -m lac samples --out samples
+python -m lac analyze samples/app.log samples/network_device.log samples/syslog.log --out out --year 2026
+
+uvicorn lac.api:app --app-dir src --port 8000     # API 文件在 /docs
+streamlit run dashboard.py                        # 儀表板
+```
+
+輸出在 `out/`：
+
+| 檔案 | 內容 |
+|---|---|
+| `events.csv`、`events.json` | 去重後事件與優先序；JSON 另含統計與無法解析的行 |
+| `report.html` | 單檔報告，手機與桌機皆可開啟 |
+| `lac.db` | SQLite，每次分析為一個 run |
+| `alarm_export_NNN.csv`、`alarm_export_manifest.json` | OSS Alarm Intelligence 匯入檔 |
+
+### Docker
+
+先將 `.env.example` 複製為 `.env`，填入自訂的 `POSTGRES_PASSWORD`；未設定時服務不會啟動。連接埠只開放本機存取。以下指令已於使用者環境執行（v1.1.0a2，Docker 29.10.2、Compose 5.8.1）。
+
+```bash
+docker compose up --build
+# API：http://localhost:8000/docs    儀表板：http://localhost:8501
+```
+
+備份並演練還原（在沒有分析工作時執行）：
+
+```bash
+docker compose exec db sh /scripts/backup_drill.sh
+```
+
+備份檔存於 `backups` volume，與資料庫位於同一台主機；正式使用時需另行複製到其他位置，並定期清理舊檔。
+
+### 資料庫搬遷
+
+```bash
+python -m lac migrate --from out/lac.db --to postgresql://
+```
+
+目標需為空的資料庫，任一資料表已有資料即停止。
+
+### 選用：Ollama 改寫說明
+
+```bash
+python -m lac analyze samples/*.log --ollama-model <本機模型名稱>
+```
+
+只改寫前 10 筆事件的三個說明欄位，並在 `summary_source` 標示 `ollama:<模型>`。連線失敗或回應格式不符時保留規則式說明。
+
+### 選用：LLM API 類別建議與評測
+
+金鑰由環境變數 `GEMINI_API_KEY` 提供，不得寫入程式碼、設定檔或指令紀錄。以下指令已用模擬伺服器測試；對真實 API 尚未在使用者環境中執行（NOT RUN）。
+
+```bash
+python -m lac evaluate                       # 只評測規則，不需金鑰
+python -m lac evaluate --llm-model           # 規則、LLM、混合式三者比較
+python -m lac analyze samples/*.log --llm-model
+```
+
+`--llm-model` 後可接模型名稱，省略時採用 `gemini-3.5-flash-lite`。評測結果寫入 `out/evaluation.md` 與 `out/evaluation.json`。
+
+## Testing｜測試
+
+```bash
+pytest                                             # 全部測試
+pytest --cov=lac --cov-report=term-missing         # 覆蓋率
+pytest --html=out/pytest-report.html --self-contained-html   # HTML 測試報告
+```
+
+| 測試檔 | 案例數 | 涵蓋內容 |
+|---|---|---|
+| `test_parsers.py` | 8 | 四種格式解析、嚴重度對應、無法解析的行、機敏值遮蔽 |
+| `test_pipeline.py` | 14 | 分類、去重時間窗邊界（299／300／301 秒）、優先序計分、規則檔檢查 |
+| `test_end_to_end.py` | 5 | 命令列完整流程、各輸出檔一致性、SQLite、輸出不含機敏值 |
+| `test_bridge.py` | 6 | 匯出合約、5000 筆拆檔、`push` 請求格式、平台合約測試 |
+| `test_api.py` | 1 | API 完整流程 |
+| `test_dashboard_view.py` | 3 | 儀表板欄位名稱、順序與圖表規格 |
+| `test_store.py` | 17 | 儲存、篩選、失敗回復、特殊字元、搬遷核對；8 項分別對 SQLite 與 PostgreSQL 執行，1 項與資料庫種類無關 |
+| `test_classifier.py` | 19 | LLM 請求、遮蔽、分批、重試、回應驗證、錯誤隔離、金鑰不外洩、評測計算（以本機模擬伺服器執行） |
+
+合約測試 `tests/test_bridge.py::test_platform_accepts_export` 會以平台 repo 內的 `csv_parse.js`、`normalize.js`、`rca_engine.js` 實際處理匯出檔。執行前設定平台 repo 的本機路徑：
+
+```bash
+git clone https://github.com/alaakita-code/oss-alarm-intelligence ../oss-alarm-intelligence
+OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py
+```
+
+未設定 `OSS_ALARM_REPO` 時該測試會略過，其餘測試不受影響。
+
+PostgreSQL 測試需設定 `LAC_TEST_PG=postgresql://` 與 `PG*` 連線變數，未設定時略過；每項測試使用獨立 schema。
+
+使用者環境測試結果（v1.1.0a2，Windows，未設定 `OSS_ALARM_REPO` 與 `LAC_TEST_PG`）：70 個案例中 61 個通過、9 個略過，`test_api.py` 已執行並通過。
+
+v1.1.0a3 測試結果（Python 3.13，建置環境，未設定 `LAC_TEST_PG`）：73 個案例中 64 個通過、9 個略過；略過者為 8 項 PostgreSQL 測試與 `test_api.py`。資料庫與 API 程式與 v1.1.0a2 相同。
+
+v1.1.0a2 測試結果（Python 3.13，建置環境，已設定 `OSS_ALARM_REPO` 與 `LAC_TEST_PG`）：70 個案例中 69 個通過、1 個略過；略過原因同下。建置環境未安裝 `psycopg`，PostgreSQL 測試以 libpq 轉接程式對 PostgreSQL 16 伺服器執行，SQL 已驗證，`psycopg` 驅動本身待確認。
+
+v1.1.0a1 測試結果（Python 3.13，建置環境，已設定 `OSS_ALARM_REPO`）：53 個案例中 52 個通過、1 個略過；略過原因同下。
+
+v1.0.0 測試結果（Python 3.13，建置環境）：34 個案例中 33 個通過、1 個略過。略過的是 `test_api.py`，原因為建置環境未安裝 FastAPI。
+
+覆蓋率：待確認。建置環境未安裝 pytest-cov，尚未量測；數值由 CI 的 `coverage.xml` 與終端機輸出提供。
+
+HTML 測試報告：待確認。建置環境未安裝 pytest-html，尚未產生；CI 會產生並上傳。
+
+### 驗證狀態
+
+| 項目 | 狀態 | 備註 |
+|---|---|---|
+| 解析、分類、去重、優先序、輸出、SQLite | 已驗證 | pytest，Python 3.13 |
+| 平台合約（解析、正規化、根因規則、關聯） | 已驗證 | 以平台 repo 提交 `c7a69c3` 的程式實際執行 |
+| HTML 報告版面（390 與 1280 寬度） | 已驗證 | 無頭瀏覽器，無橫向捲動 |
+| `push` 指令的請求格式 | 已驗證 | 對本機測試伺服器送出 |
+| `push` 對正式平台送出 | 待確認 | 未對已部署的平台執行，以免寫入測試資料 |
+| 已部署平台與 repo `c7a69c3` 是否一致 | 待確認 | 合約測試依據的是 repo 內容 |
+| FastAPI 服務與 `tests/test_api.py` | 已驗證 | 使用者環境，v1.1.0a2；測試通過，容器內 `/analyze`、`/events` 回應正常 |
+| Streamlit 儀表板 | 已驗證 | 使用者環境，v1.1.0a3，桌機寬度；手機寬度待確認 |
+| Docker 映像與 docker compose | 已驗證 | 使用者環境，v1.1.0a2；三項服務啟動，api 與 db 健康檢查通過 |
+| GitHub Actions 工作流程 | 待確認 | 未在 GitHub 上執行 |
+| 覆蓋率與 HTML 測試報告 | 待確認 | 建置環境未安裝 pytest-cov 與 pytest-html |
+| Ollama 改寫說明 | 待確認 | 未連線實測；失敗時的保留行為為程式設計，未以實際模型驗證 |
+| PostgreSQL：SQL、交易、搬遷核對 | 已驗證 | PostgreSQL 16，經 libpq 轉接程式執行 |
+| PostgreSQL：`psycopg` 驅動 | 已驗證 | 使用者環境，v1.1.0a2；API 寫入後重啟，資料仍可查詢。`psycopg` 執行 `test_store.py` 待 CI 確認 |
+| 備份與還原演練腳本 | 已驗證 | 建置環境與使用者環境容器內皆通過 |
+| `docker-compose.yml` 語法 | 已驗證 | 實際啟動亦已驗證，見上列 |
+| LLM 類別建議：請求、重試、驗證、錯誤隔離 | 已驗證 | 以本機模擬伺服器執行 |
+| LLM 類別建議：真實 Gemini API | 待確認 | 尚未在使用者環境中執行（NOT RUN）；請求欄位依官方文件撰寫 |
+| LLM 準確率 | 待確認 | 需真實 API 與完成人工覆核的標註資料 |
+| Python 3.11、3.12 | 待確認 | 僅在 3.13 執行；工作流程會在 3.11 與 3.13 執行 |
+
+## CI/CD
+
+工作流程檔：`.github/workflows/ci.yml`，於推送到 `main` 與每個 pull request 時執行。
+
+| 步驟 | 內容 |
+|---|---|
+| 測試矩陣 | Python 3.11 與 3.13 |
+| 合約測試 | 另外取出 `alaakita-code/oss-alarm-intelligence`，以其程式驗證匯出檔 |
+| 測試與覆蓋率 | `pytest --cov=lac`，產生 `coverage.xml` 與 `pytest-report.html` |
+| 資料庫搬遷 | 將範例分析的 SQLite 搬到 PostgreSQL 並核對 |
+| Docker（獨立工作） | 建置並啟動全部服務、經 API 分析範例、重啟後確認資料仍在、執行備份還原演練 |
+| 規則評測 | 執行 `python -m lac evaluate`，不使用金鑰 |
+| 範例分析 | 產生模擬 log 並執行完整分析 |
+| 產出物 | 上傳 `out/`（事件 CSV／JSON、HTML 報告、平台匯入檔、測試報告、覆蓋率） |
+
+本專案沒有部署步驟（CD）：交付形式為命令列工具與容器映像定義，未設定自動發布。
+
+工作流程尚未在 GitHub 上執行，狀態為待確認；執行徽章位於本文件頂端。
+
+## Results｜成果
+
+以內建模擬 log 量測（三個檔案，96 行）：
+
+| 指標 | 數值 |
+|---|---|
+| 支援的 log 格式 | 4 種（syslog、網路設備、應用程式文字、應用程式 JSON） |
+| 事件規則 | 9 條，涵蓋 8 個類別（傳輸、電力、硬體、小區、資料庫、資安、容量、組態變更） |
+| 解析成功 | 96 行中 94 行；其餘 2 行為刻意放入的損毀行，均列入報告 |
+| 去重效果 | 94 行聚合為 23 筆事件，需檢視的項目減少約 76% |
+| 單一事件最大聚合數 | 20 行併為 1 筆（登入失敗） |
+| 優先級分布 | P1 3 筆、P2 4 筆、P3 8 筆、P4 8 筆 |
+| 平台匯入 | 匯出 16 筆，平台正規化程式全數接受，0 筆錯誤 |
+| 平台根因命中 | 4 條平台規則命中（R-TX-001、R-PWR-001、R-HW-001、R-CELL-001） |
+| 平台關聯 | TPE-A03 的 5 筆事件併為 1 個 Incident，根因判定為傳輸中斷 |
+| 自動化測試 | 34 個案例；33 個通過，1 個待確認 |
+| 破壞測試 | 2 項（規則文字改名、去重時間窗改為 1 秒）均被測試攔下 |
+| 機敏值 | 模擬 log 中 2 處機敏值，在 6 個輸出檔（含資料庫）中出現 0 次 |
+
+### 分類準確率（v1.1.0a1）
+
+| 方法 | 正確 | 準確率 | 狀態 |
+|---|---|---|---|
+| 規則 | 21／54 | 38.9% | 暫定；標註為草稿，已人工覆核 0 筆 |
+| LLM | — | — | 待確認（NOT RUN） |
+| 混合式（規則優先，未命中採 LLM） | — | — | 待確認（NOT RUN） |
+
+評測資料刻意納入規則未涵蓋的寫法，用於量測規則的缺口，不代表真實 log 的分布。未回覆的筆數計為錯誤。
+
+以上數值來自虛構的模擬資料，用於說明工具行為，不代表任何實際環境的效益。
+
+## Future Improvements｜後續改進
+
+| 項目 | 說明 |
+|---|---|
+| PostgreSQL | 已於 v1.1.0a2 實作。原記載：原始規劃為 SQLite／PostgreSQL，目前只實作 SQLite。資料存取集中在 `src/lac/store.py`，擴充時只需改這一個檔案，並以 Docker Compose 的 PostgreSQL 服務驗證 |
+| 規則單一來源 | 事件規則的 `canonical` 與平台 `rca_rules.yaml` 目前靠合約測試保持一致；可改由同一份規則檔產生兩邊設定 |
+| 即時接收 | 目前為檔案批次分析；可加入 syslog UDP／TCP 接收與增量去重 |
+| 去重跨批次 | 去重狀態目前只在單次分析內；可把開啟中的事件存入資料庫，跨批次延續時間窗 |
+| 站點對照表 | 站點代碼目前由 host 命名規則推導；可改讀設備清單對照表 |
+| 規則維護介面 | 提供規則檔的檢查與試跑畫面，降低新增規則的門檻 |
+| 測試用戶端套件 | `starlette.testclient` 已提示 `httpx` 將由 `httpx2` 取代，待相依套件穩定後更換 |
+| 覆蓋率門檻 | 取得首次覆蓋率數值後，在 CI 設定最低門檻 |
+| 語言模型評估 | 類別建議的評測已於 v1.1.0a1 建立（`evaluate.py`）；說明文字的評估尚未進行。原規劃：建立固定案例集，比對 Ollama 改寫說明與規則式說明的正確性後再決定是否預設啟用 |
+
+### 與原始規劃的差異
+
+| 規劃項目 | 現況 | 原因 |
+|---|---|---|
+| SQLite／PostgreSQL | v1.1.0a2 起兩者皆支援；v1.0.0 只實作 SQLite | 建置環境無法安裝 PostgreSQL 驅動，無法驗證；未驗證的程式不納入。資料存取集中在 `src/lac/store.py`，日後擴充只需改這一個檔案 |
+| 小型 LLM 摘要 | 預設為規則式說明，Ollama 為選用 | 不需金鑰與網路即可完整執行；語言模型不參與任何判定 |
+| 簡單儀表板 | 靜態 `report.html` 與 Streamlit 兩種 | 靜態報告不需安裝即可檢視 |
+
+## 資料來源
+
+所有 log 由 `src/lac/samples.py` 產生，主機名稱、位址與訊息皆為虛構，不含任何真實環境資料。

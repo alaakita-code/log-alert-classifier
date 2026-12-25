@@ -1,0 +1,32 @@
+2026-11-16T08:00:20+08:00 TPE-A03-RTR01 %LINK-3-UPDOWN: Interface GigabitEthernet0/1, changed state to down
+2026-11-16T08:00:25+08:00 TPE-A03-SW02 %LINEPROTO-5-UPDOWN: Line protocol on Interface Gi0/24, changed state to down
+2026-11-16T08:00:40+08:00 TPE-A03-RTR01 %LINK-3-UPDOWN: Interface GigabitEthernet0/1, changed state to down
+2026-11-16T08:00:55+08:00 TPE-A03-SW02 %LINEPROTO-5-UPDOWN: Line protocol on Interface Gi0/24, changed state to down
+2026-11-16T08:01:00+08:00 TPE-A03-RTR01 %LINK-3-UPDOWN: Interface GigabitEthernet0/1, changed state to down
+2026-11-16T08:01:00+08:00 TPE-B07-PDU01 %PWR-2-MAINS_FAIL: Power input A failure detected, mains loss
+2026-11-16T08:01:20+08:00 TPE-A03-RTR01 %LINK-3-UPDOWN: Interface GigabitEthernet0/1, changed state to down
+2026-11-16T08:01:25+08:00 TPE-A03-SW02 %LINEPROTO-5-UPDOWN: Line protocol on Interface Gi0/24, changed state to down
+2026-11-16T08:01:30+08:00 TPE-C01-BBU01 %MODULE-3-FAULT: Hardware fault on slot 2 board
+2026-11-16T08:01:40+08:00 TPE-A03-RTR01 %LINK-3-UPDOWN: Interface GigabitEthernet0/1, changed state to down
+2026-11-16T08:01:40+08:00 TPE-A03-RTR01 %SEC_LOGIN-4-LOGIN_FAILED: Login failed [user: ops] [Source: 10.1.2.3]
+2026-11-16T08:01:45+08:00 TPE-B07-PDU01 %PWR-2-MAINS_FAIL: Power input A failure detected, mains loss
+2026-11-16T08:01:55+08:00 TPE-A03-RTR01 %SEC_LOGIN-4-LOGIN_FAILED: Login failed [user: ops] [Source: 10.1.2.4]
+2026-11-16T08:02:00+08:00 TPE-A03-RTR01 %LINK-3-UPDOWN: Interface GigabitEthernet0/1, changed state to down
+2026-11-16T08:02:10+08:00 TPE-A03-RTR01 %SEC_LOGIN-4-LOGIN_FAILED: Login failed [user: ops] [Source: 10.1.2.5]
+2026-11-16T08:02:10+08:00 KHH-D02-RTR01 %SYS-3-CPUHOG: Task ran for 2148 msec, process = BGP Router
+2026-11-16T08:02:20+08:00 TPE-A03-RTR01 %LINK-3-UPDOWN: Interface GigabitEthernet0/1, changed state to down
+2026-11-16T08:02:25+08:00 TPE-A03-RTR01 %SEC_LOGIN-4-LOGIN_FAILED: Login failed [user: ops] [Source: 10.1.2.6]
+2026-11-16T08:02:30+08:00 TPE-B07-PDU01 %PWR-2-MAINS_FAIL: Power input A failure detected, mains loss
+2026-11-16T08:02:40+08:00 TPE-A03-RTR01 %LINK-3-UPDOWN: Interface GigabitEthernet0/1, changed state to down
+2026-11-16T08:02:40+08:00 TPE-A03-RTR01 %SEC_LOGIN-4-LOGIN_FAILED: Login failed [user: ops] [Source: 10.1.2.7]
+2026-11-16T08:02:55+08:00 TPE-A03-RTR01 %SEC_LOGIN-4-LOGIN_FAILED: Login failed [user: ops] [Source: 10.1.2.8]
+2026-11-16T08:03:00+08:00 TPE-A03-RTR01 %LINK-3-UPDOWN: Interface GigabitEthernet0/1, changed state to down
+2026-11-16T08:03:10+08:00 TPE-C01-BBU01 %MODULE-3-FAULT: Hardware fault on slot 2 board
+2026-11-16T08:03:15+08:00 TPE-B07-PDU01 %PWR-2-MAINS_FAIL: Power input A failure detected, mains loss
+2026-11-16T08:03:20+08:00 TPE-A03-RTR01 %LINK-3-UPDOWN: Interface GigabitEthernet0/1, changed state to down
+2026-11-16T08:03:30+08:00 KHH-D02-RTR01 %SYS-3-CPUHOG: Task ran for 3016 msec, process = BGP Router
+2026-11-16T08:03:40+08:00 TPE-A03-RTR01 %LINK-3-UPDOWN: Interface GigabitEthernet0/1, changed state to down
+2026-11-16T08:04:00+08:00 TPE-A03-RTR01 %LINK-3-UPDOWN: Interface GigabitEthernet0/1, changed state to down
+2026-11-16T08:05:00+08:00 TPE-A03-RTR01 %SYS-5-CONFIG_I: Configured from console by admin on vty0
+2026-11-16T08:05:20+08:00 TXG-E05-SW01 %SYS-6-CLOCKUPDATE: System clock has been updated
+2026-11-16T08:07:20+08:00 TPE-A03-RTR01 %LINK-3-UPDOWN: Interface GigabitEthernet0/1, changed state to down
