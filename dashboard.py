@@ -9,9 +9,9 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
-from lac import ADVISORY_NOTICE, LEVELS, bridge, outputs  # noqa: E402
+from lac import ADVISORY_NOTICE, LEVELS, bridge, outage, outputs  # noqa: E402
 from lac.pipeline import load_rules  # noqa: E402
-from lac.samples import FILES  # noqa: E402
+from lac.samples import FILES, OUTAGES  # noqa: E402
 from lac.service import analyze_texts  # noqa: E402
 
 st.set_page_config(page_title="Log 告警分類", layout="wide")
@@ -19,6 +19,21 @@ st.title("Log 告警分類與優先處理清單")
 st.info(ADVISORY_NOTICE)
 
 cfg = load_rules()
+if st.radio("功能", ["告警分類", "站台失連"], horizontal=True) == "站台失連":
+    case = st.selectbox("案例", [*OUTAGES, "自行貼上"])
+    example = OUTAGES.get(case)
+    pasted = st.text_area("Log（模擬）" if example else "貼上 Log", example[1] if example else "", height=240,
+                          key=f"log-{case}")
+    left, right = st.columns(2)
+    when = left.text_input("失連時間", example[0] if example else "", placeholder="2026/12/27 17:00", key=f"at-{case}")
+    hours = right.number_input("前後各看幾小時", min_value=1, value=24)
+    if pasted.strip() and when.strip():
+        try:
+            st.code(outage.to_text(outage.view({case: pasted}, cfg, when, hours)), language=None, wrap_lines=True)
+        except ValueError as exc:
+            st.error(str(exc))
+    st.stop()
+
 uploads = st.file_uploader("上傳 log 檔（可多選）", accept_multiple_files=True)
 use_samples = st.checkbox("使用內建模擬 log", value=not uploads)
 

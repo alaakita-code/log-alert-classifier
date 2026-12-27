@@ -1,6 +1,6 @@
 [project]
 name = "log-alert-classifier"
-version = "1.1.0a15"
+version = "1.1.0a16"
 description = "Log parsing, severity classification, alert de-duplication and prioritisation"
 requires-python = ">=3.11"
 
