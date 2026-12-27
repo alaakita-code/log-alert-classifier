@@ -33,11 +33,36 @@
 | 項目 | 做法 |
 |---|---|
 | 取得編號 | `cell_of()` 依 `config/rules.yaml` 的 `cell_id_patterns` 由訊息取出；JSON log 優先採用 `cell_id`、`cellId`、`cell` 欄位 |
+| 支援的寫法 | 見下表；其他寫法於 `config/rules.yaml` 新增，不需修改程式 |
+| 上層設備 | 訊息含 `MeContext` 或 Nokia 上層物件時一併保留，例如 `MRBTS-1/LNBTS-1/LNCEL-1`，不同站點的相同編號不會混淆 |
 | 去重鍵值 | host＋特徵＋小區；沒有小區的訊息與先前相同 |
 | 事件編號 | 有小區時納入計算，同一秒的不同小區不會重號；沒有小區的事件編號不變 |
 | 訊息特徵 | 不含小區，因此已核准的自動分類與既有判斷紀錄繼續適用 |
 | 平台匯出 | 描述加入 `cell <編號>`，避免平台以站點、描述、時間判為重複 |
 | 多個小區 | 依出現順序相連，例如換手由 1 到 2 記為 `1,2`，與 `2,1` 為不同事件 |
+
+| 來源 | 寫法 | 依據 |
+|---|---|---|
+| Ericsson、3GPP | `EUtranCellFDD=`、`EUtranCellTDD=`、`NRCellDU=`、`NRCellCU=`、`UtranCell=`、`cellLocalId`、`nRPCI` | 3GPP TS 28.541、TS 28.659 |
+| Nokia | `LNCEL-1`、`NRCELL-1`、`WCEL-1`、`BCF-100/BTS-101` | 公開的 NetAct 與 Single RAN 文件 |
+| Samsung | `CELL_NUM` | 公開的 LTE eNB 指令說明 |
+| srsRAN、Amarisoft | `pci=501`、`cell_id`、`n_id_cell` | 專案文件與公開 log |
+| 一般文字 | `cell 1`、`小區 1` | — |
+
+以上依公開文件撰寫，實際告警的文字可能不同。
+
+## 無線單元與載波獨立
+
+同一設備上的不同 RRU 屬不同硬體，更換對象不同；不同載波亦各自記錄。做法與小區相同：`unit_of()` 依 `unit_id_patterns` 取出，列入去重鍵值、事件編號與平台描述，不列入訊息特徵。
+
+| 寫法 | 記錄為 |
+|---|---|
+| `FieldReplaceableUnit=RRU-1`、`RRU 1`、`RRU_ID=1` | `RRU-1` |
+| `RRH#1` | `RRH-1` |
+| `MRBTS-9876/EQM-1/RMOD-1` | `MRBTS-9876/EQM-1/RMOD-1` |
+| `SectorCarrier=1`、`NRSectorCarrier=1` | `SECTORCARRIER-1`、`NRSECTORCARRIER-1` |
+
+訊息同時含小區與單元時兩者都保留，例如「小區 1 RRU-2」。數字後接溫度、電壓、百分比等單位時不視為單元編號。
 
 ## 證據包
 

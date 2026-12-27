@@ -8,6 +8,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import ADVISORY_NOTICE, LEVELS
+from .pipeline import location_text
 from .review import REASON_TEXT, UNMATCHED, pending
 
 EVENT_COLUMNS = [
@@ -16,7 +17,7 @@ EVENT_COLUMNS = [
     "score_scope", "related_hosts", "summary", "possible_cause", "suggested_action",
     "summary_source", "sample_message", "event_id",
     "llm_category", "llm_reason", "llm_source", "review_reason",
-    "first_ref", "last_ref", "cell_id",
+    "first_ref", "last_ref", "cell_id", "unit_id",
 ]
 
 
@@ -24,7 +25,7 @@ EVENT_COLUMNS = [
 DISPLAY_COLUMNS = {
     "rank": "順位", "priority": "優先級", "level": "嚴重度", "host": "設備", "summary": "事件說明",
     "count": "次數", "possible_cause": "可能原因", "suggested_action": "建議處理",
-    "priority_score": "分數", "first_seen": "首次時間", "last_seen": "最後時間", "site_id": "站點", "cell_id": "小區",
+    "priority_score": "分數", "first_seen": "首次時間", "last_seen": "最後時間", "site_id": "站點", "cell_id": "小區", "unit_id": "單元",
     "category": "類別", "related_hosts": "關聯設備", "error_code": "錯誤碼", "rule_id": "規則",
     "score_severity": "嚴重度分數", "score_frequency": "頻率分數", "score_scope": "影響範圍分數",
     "event_id": "事件編號",
@@ -164,7 +165,7 @@ def render_html(result: dict, title: str = "Log 告警分類報告") -> str:
             f'<span class="tag {ev["level"].lower()}">{ev["level"]}</span>'
             f'<span class="meta">第 {ev["rank"]} 順位，分數 {ev["priority_score"]}'
             f'（嚴重度 {ev["score_severity"]}＋頻率 {ev["score_frequency"]}＋影響範圍 {ev["score_scope"]}）</span>'
-            f'</header><h3>{esc(ev["host"])}{"｜小區 " + esc(ev["cell_id"]) if ev["cell_id"] else ""}｜{esc(heading)}</h3><dl>'
+            f'</header><h3>{esc(ev["host"])}{"｜" + esc(location_text(ev)) if location_text(ev) else ""}｜{esc(heading)}</h3><dl>'
             f'<dt>事件說明</dt><dd>{esc(ev["summary"])}</dd>'
             f'<dt>可能原因</dt><dd>{esc(ev["possible_cause"])}</dd>'
             f'<dt>建議處理</dt><dd>{esc(ev["suggested_action"])}</dd>'

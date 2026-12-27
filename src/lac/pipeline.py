@@ -34,9 +34,10 @@ def load_rules(path: str | Path | None = None) -> dict:
     from . import classifier, review      # 延後載入，避免循環引用
     cfg["_learned"] = review.load_learned(path.with_name("learned.yaml"), set(classifier.categories(cfg)))
     cfg["_site_re"] = re.compile(cfg["site_id_pattern"])
-    if not cfg.get("cell_id_patterns"):
-        raise ValueError("規則檔缺少 cell_id_patterns，不同小區會被誤併")
-    cfg["_cell_re"] = [re.compile(p, re.IGNORECASE) for p in cfg["cell_id_patterns"]]
+    for key, name in (("cell_id_patterns", "小區"), ("unit_id_patterns", "無線單元")):
+        if not cfg.get(key):
+            raise ValueError(f"規則檔缺少 {key}，不同{name}會被誤併")
+        cfg[f"_{key}"] = [re.compile(p, re.IGNORECASE) for p in cfg[key]]
     return cfg
 
 
@@ -45,13 +46,29 @@ def site_of(host: str, cfg: dict) -> str:
     return m.group(1) if m else host
 
 
-def cell_of(message: str, cfg: dict) -> str:
-    """取出訊息中的小區編號；提到多個小區時依出現順序以逗號相連，沒有則為空字串。"""
-    for pattern in cfg["_cell_re"]:
-        found = [m.group(1).upper() for m in pattern.finditer(message)]
+def _identify(message: str, patterns: list[re.Pattern], joiner: str) -> str:
+    """採用第一條有符合的寫法；提到多個對象時依出現順序以逗號相連，沒有則為空字串。"""
+    for pattern in patterns:
+        found = [joiner.join(filter(None, m.groups())).upper() for m in pattern.finditer(message)]
         if found:
             return ",".join(dict.fromkeys(found))
     return ""
+
+
+def cell_of(message: str, cfg: dict) -> str:
+    """小區編號，例如 1 或 MRBTS-1/LNBTS-1/LNCEL-1。"""
+    return _identify(message, cfg["_cell_id_patterns"], "/")
+
+
+def unit_of(message: str, cfg: dict) -> str:
+    """無線單元或載波，例如 RRU-1 或 SECTORCARRIER-2。"""
+    return _identify(message, cfg["_unit_id_patterns"], "-")
+
+
+def location_text(event: dict) -> str:
+    """設備以下的位置，供畫面與說明使用，例如「小區 1 RRU-2」。舊版儲存的事件可能沒有這些欄位。"""
+    cell = f"小區 {event['cell_id']}" if event.get("cell_id") else ""
+    return " ".join(filter(None, (cell, event.get("unit_id"))))
 
 
 _RE_VARIABLE = re.compile(
@@ -80,12 +97,13 @@ def classify(record: dict, cfg: dict) -> dict:
     out["level"] = level
     out["site_id"] = site_of(record["host"], cfg)
     out["cell_id"] = (record.get("cell_id") or "").upper() or cell_of(record["message"], cfg)
+    out["unit_id"] = unit_of(record["message"], cfg)
     out["signature"] = record["error_code"] or out["rule_id"] or fingerprint(record["message"])
     return out
 
 
 def aggregate(records: list[dict], cfg: dict) -> list[dict]:
-    """去重聚合：同一 host、同一小區、同一 signature，自首筆起算的時間窗內只產生一筆事件。
+    """去重聚合：同一 host、同一小區、同一單元、同一 signature，自首筆起算的時間窗內只產生一筆事件。
 
     時間窗為 [first_ts, first_ts + window)，超出後同一鍵值另開新事件。
     """
@@ -94,7 +112,7 @@ def aggregate(records: list[dict], cfg: dict) -> list[dict]:
     events: list[dict] = []
     for rec in sorted(records, key=lambda r: (r["ts"], r.get("source", ""), r.get("line_number", 0))):
         ref = f"{rec.get('source', '')}:L{rec.get('line_number', 0)}"
-        key = (rec["host"], rec["signature"], rec["cell_id"])
+        key = (rec["host"], rec["signature"], rec["cell_id"], rec["unit_id"])
         ev = open_events.get(key)
         if ev is not None and rec["ts"] - ev["first_ts"] < window:
             ev["count"] += 1
@@ -104,14 +122,15 @@ def aggregate(records: list[dict], cfg: dict) -> list[dict]:
             if LEVEL_RANK[rec["level"]] > LEVEL_RANK[ev["level"]]:
                 ev["level"] = rec["level"]
             continue
-        # 沒有小區的事件沿用原編號，既有判斷紀錄仍可對應
-        cell = f"|cell={rec['cell_id']}" if rec["cell_id"] else ""
-        digest = hashlib.sha1(f"{key[0]}|{key[1]}|{rec['ts']}{cell}".encode("utf-8")).hexdigest()[:10]
+        # 沒有小區與單元的事件沿用原編號，既有判斷紀錄仍可對應
+        part = "".join(f"|{k}={rec[f'{k}_id']}" for k in ("cell", "unit") if rec[f"{k}_id"])
+        digest = hashlib.sha1(f"{key[0]}|{key[1]}|{rec['ts']}{part}".encode("utf-8")).hexdigest()[:10]
         ev = {
             "event_id": "EVT-" + digest,
             "host": rec["host"],
             "site_id": rec["site_id"],
             "cell_id": rec["cell_id"],
+            "unit_id": rec["unit_id"],
             "signature": rec["signature"],
             "error_code": rec["error_code"],
             "rule_id": rec["rule_id"],
@@ -175,8 +194,8 @@ def annotate(events: list[dict], cfg: dict) -> list[dict]:
             span = f"{ev['first_seen']} 至 {ev['last_seen']} 共 {ev['count']} 筆"
         else:
             span = f"{ev['first_seen']} 1 筆"
-        where = f"{ev['host']} 小區 {ev['cell_id']} " if ev["cell_id"] else f"{ev['host']} "
-        ev["summary"] = f"{where}出現「{title}」{code}，{span}。"
+        where = " ".join(filter(None, (ev["host"], location_text(ev))))
+        ev["summary"] = f"{where} 出現「{title}」{code}，{span}。"
         ev["possible_cause"] = (rule["cause"] if rule else "依人工判斷紀錄分類，未另行說明原因。" if ev["rule_id"]
                                 else "尚無對應規則，需人員判讀原始訊息。")
         ev["suggested_action"] = rule["action"] if rule else "檢視原始 log 前後文，確認是否需要新增規則。"
