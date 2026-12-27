@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feat/**"]
   pull_request:
 
 permissions:
@@ -75,6 +75,37 @@ jobs:
           name: report-py${{ matrix.python-version }}
           path: out/
 
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: alaakita-code/oss-alarm-intelligence
+          path: platform
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - run: pip install -r requirements-dev.txt
+      - name: Run tests (PostgreSQL tests are covered by the Linux job)
+        env:
+          OSS_ALARM_REPO: ${{ github.workspace }}/platform
+        run: pytest -q -rs
+
+  content:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - run: scripts/check_branch.sh origin/main
+
   docker:
     runs-on: ubuntu-latest
     steps:
@@ -94,3 +125,28 @@ jobs:
         run: docker compose exec -T db sh /scripts/backup_drill.sh
       - if: failure()
         run: docker compose logs --tail 80
+
+  # 全部檢查通過後建立或更新 PR；標題與說明取自提交訊息，合併由人員執行。
+  open-pr:
+    needs: [test, windows, content, docker]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feat/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title=$(git log -1 --format=%s)
+          { git log -1 --format=%b; printf '\n檢查結果：Linux、Windows、Docker 與內容檢查均通過（[執行紀錄](%s)）\n' "$RUN_URL"; } > body.md
+          number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --title "$title" --body-file body.md
+          else
+            gh pr create --base main --head "$BRANCH" --title "$title" --body-file body.md
+          fi

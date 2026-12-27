@@ -358,7 +358,9 @@ pytest --html=out/pytest-report.html --self-contained-html   # HTML 測試報告
 | 使用者環境（Windows；PostgreSQL 未啟用），v1.1.0a15 | 239 | 8 | 0 |
 | GitHub Actions（Python 3.11、3.13，含 PostgreSQL 與平台 repo；Docker 工作另行通過），v1.1.0a14 | 234 | 0 | 0 |
 | GitHub Actions（Python 3.11、3.13；Docker 工作另行通過），v1.1.0a15 | 247 | 0 | 0 |
-| 使用者環境（Windows）、GitHub Actions，v1.1.0a16 | 待確認 | 待確認 | 待確認 |
+| 使用者環境（Windows；PostgreSQL 未啟用），v1.1.0a16 | 274 | 8 | 0 |
+
+v1.1.0a16 之後的結果由 GitHub Actions 記錄，不再逐版列入本表。
 
 略過的項目需要額外環境，不影響其他測試：
 
@@ -409,11 +411,21 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 
 ## CI/CD
 
-工作流程檔：`.github/workflows/ci.yml`，於推送到 `main` 與每個 pull request 時執行。
+工作流程檔：`.github/workflows/ci.yml`，於推送到 `main`、`feat/**` 分支與每個 pull request 時執行。
+
+```text
+推送 feat/** ─▶ test（Linux）┐
+              ├ windows      ├─ 全部通過 ─▶ open-pr 建立 PR ─▶ 人員檢視並合併
+              ├ docker       │
+              └ content      ┘  任一失敗則不建立 PR
+```
+
+PR 標題與說明取自最後一筆提交訊息。首次使用須在 repo 的 Settings → Actions → General 勾選「Allow GitHub Actions to create and approve pull requests」。合併不自動執行。
 
 | 步驟 | 內容 |
 |---|---|
-| 測試矩陣 | Python 3.11 與 3.13 |
+| 測試矩陣 | Linux 的 Python 3.11 與 3.13；Windows 的 Python 3.13（不含 PostgreSQL 測試） |
+| 內容檢查 | `scripts/check_branch.sh`：AI 署名、過程紀錄檔、本機路徑與金鑰 |
 | 合約測試 | 另外取出 `alaakita-code/oss-alarm-intelligence`，以其程式驗證匯出檔，並執行 log 到平台事件的端對端測試 |
 | 測試與覆蓋率 | `pytest --cov=lac`，產生 `coverage.xml` 與 `pytest-report.html` |
 | 資料庫搬遷 | 將範例分析的 SQLite 搬到 PostgreSQL 並核對 |
