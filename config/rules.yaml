@@ -128,6 +128,15 @@ event_rules:
     cause: '設備組態被修改'
     action: '比對變更單，確認是否為授權變更'
 
+# 站台失連查看的標記字樣，僅用於 lac outage 與儀表板的「站台失連」，不影響告警分類。不分大小寫。
+outage_marks:
+  高溫: 'high.?temp|over.?temp|over.?heat|temperature.*(high|exceed|critical|above)|高溫|過熱|溫度(過高|異常)'
+  冷氣: 'air.?condition|\bHVAC\b|冷氣|空調'
+  風扇: '\bfans?([\s_-]?(unit|tray|speed|fail\w*|fault))?\b|風扇'
+  斷電: 'power.*(fail|loss|lost|outage|restored)|\bmains\b|停電|斷電|市電|復電'
+  電池: '\bbatter(y|ies)\b|電池'
+  重啟: '\b(restart|reboot)(ed|ing)?\b|重啟|重新啟動|重開機'
+
 # 人工判斷流程。門檻為初始值，依實際累積情況調整。
 review:
   min_level: WARNING               # 規則未命中且達此嚴重度者列入待人工處理

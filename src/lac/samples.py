@@ -105,3 +105,36 @@ def write_samples(out_dir: Path) -> list[Path]:
         path.write_text(builder(), encoding="utf-8")
         paths.append(path)
     return paths
+
+
+# 站台失連模擬案例：名稱 → （失連時間, log）
+OUTAGES = {
+    "機櫃風扇故障後設備過熱": ("2026-12-27 17:00", """\
+2026-12-27 13:30:00 INFO [SITE001] periodic report ok
+2026-12-27 14:00:00 WARNING [SITE001] Cabinet fan failure
+2026-12-27 15:10:00 WARNING [SITE001] Cabinet high temperature 52C
+2026-12-27 16:00:00 ERROR [SITE001] BBU overheating
+2026-12-27 16:40:00 ERROR [SITE001] BBU unexpected restart
+2026-12-27 19:30:00 INFO [SITE001] Unit restarted
+2026-12-27 19:40:00 ERROR [SITE001] Cabinet high temperature alarm still active
+"""),
+    "冷氣故障後設備過熱": ("2026-12-27 17:00", """\
+2026-12-27 12:30:00 INFO [SITE003] periodic report ok
+2026-12-27 13:00:00 WARNING [SITE003] Air conditioner failure
+2026-12-27 14:30:00 WARNING [SITE003] Room high temperature 38C
+2026-12-27 16:00:00 ERROR [SITE003] BBU overheating
+2026-12-27 16:40:00 ERROR [SITE003] BBU unexpected restart
+2026-12-27 18:30:00 INFO [SITE003] Air conditioner recovered
+2026-12-27 19:20:00 INFO [SITE003] Room high temperature alarm cleared
+2026-12-27 19:30:00 INFO [SITE003] Unit restarted
+"""),
+    "停電後電池耗盡": ("2026-12-27 15:45", """\
+2026-12-27 12:30:00 INFO [SITE002] periodic report ok
+2026-12-27 13:00:00 ERROR [SITE002] Mains power failure, running on battery
+2026-12-27 14:10:00 WARNING [SITE002] Cabinet high temperature 41C
+2026-12-27 15:20:00 ERROR [SITE002] Battery voltage low 44.1V
+2026-12-27 17:05:00 INFO [SITE002] Mains power restored
+2026-12-27 17:10:00 INFO [SITE002] Unit restarted
+2026-12-27 17:40:00 INFO [SITE002] High temperature alarm cleared
+"""),
+}

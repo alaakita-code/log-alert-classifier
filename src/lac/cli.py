@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import ADVISORY_NOTICE, bridge, classifier, evaluate, evidence, llm, migrate, outputs, review, store
+from . import ADVISORY_NOTICE, bridge, classifier, evaluate, evidence, llm, migrate, outage, outputs, review, store
 from .pipeline import DEFAULT_RULES, load_rules, location_text
 from .samples import write_samples
 from .service import analyze_texts
@@ -67,6 +67,16 @@ def cmd_analyze(args) -> int:
     print(f"證據包：{len(bundle['timeline'])} 筆事件，{len(bundle['refs'])} 個可引用行號（evidence.md）")
     print(f"輸出目錄：{out}")
     print(ADVISORY_NOTICE)
+    return 0
+
+
+def cmd_outage(args) -> int:
+    try:
+        sources = {name: Path(name).read_text(encoding="utf-8", errors="replace") for name in args.files}
+        print(outage.to_text(outage.view(sources, load_rules(args.rules), args.at, args.hours)))
+    except (OSError, ValueError) as exc:
+        print(f"無法查看：{exc}", file=sys.stderr)
+        return 2
     return 0
 
 
@@ -187,6 +197,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ollama-top", type=int, default=10)
     _add_llm_options(p)
     p.set_defaults(func=cmd_analyze)
+
+    p = sub.add_parser("outage", help="依站台失連時間列出前後的異常")
+    p.add_argument("files", nargs="+")
+    p.add_argument("--at", required=True, help="失連時間，例如 \"2026-12-27 17:00\"")
+    p.add_argument("--hours", type=float, default=24, help="失連前後各看幾小時，預設 24")
+    p.add_argument("--rules", default=None)
+    p.set_defaults(func=cmd_outage)
 
     p = sub.add_parser("check", help="核對分析回答引用的行號是否存在於證據包")
     p.add_argument("answer", help="回答的文字檔")

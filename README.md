@@ -132,6 +132,7 @@ src/lac/store.py         SQLite 與 PostgreSQL
 src/lac/migrate.py       資料庫搬遷與核對
 scripts/backup_drill.sh  備份與還原演練
 src/lac/alarm_listing.py 設備告警列表解析
+src/lac/outage.py        站台失連前後的異常查看
 src/lac/evidence.py      證據包與回答行號核對
 src/lac/bridge.py        OSS Alarm Intelligence 匯出與送出
 src/lac/llm.py           選用的 Ollama 改寫
@@ -167,6 +168,7 @@ docs/                    設計細節、評測紀錄、測試與驗證紀錄
 ## Features｜功能
 
 - 解析四類 log 來源、五種格式：syslog、網路設備 log、應用程式文字 log、應用程式 JSON log、設備告警列表。
+- 站台失連查看：貼上 Log 與失連時間，列出前後的異常，標示高溫、冷氣、風扇、斷電、電池與重啟。
 - 四級嚴重度分類：INFO、WARNING、ERROR、CRITICAL。
 - 告警去重與聚合：同一設備、同一小區、同一無線單元、同一錯誤 300 秒內只產生一筆事件，保留次數與首末時間。
 - 優先序計分與 P1–P4 分級，計分組成可檢視。
@@ -274,6 +276,23 @@ python -m lac review approve --signature "<特徵>" --mode observe --by <核准�
 
 判斷紀錄存於 `review/decisions.csv`，含設備名稱與訊息，已列入 `.gitignore`。`config/learned.yaml` 會納入版本控制，內含訊息特徵；使用真實 log 時，提交前需確認不含機敏內容。以 Excel 另存為 CSV 亦可匯入。
 
+### 站台失連查看
+
+儀表板選「站台失連」，內建三個模擬案例（機櫃風扇故障、冷氣故障、停電後電池耗盡），也可自行貼上 Log 並輸入失連時間，依時間列出前後的異常。命令列用法：
+
+```bash
+python -m lac outage site.log --at "2026-12-27 17:00" --hours 24
+```
+
+```text
+12/27 14:00  Cabinet fan failure（風扇）  SITE001 L2
+12/27 16:00  BBU overheating（高溫）  SITE001 L4
+12/27 17:00  ── 失連 ──
+12/27 19:30  Unit restarted（重啟）  SITE001 L6
+```
+
+僅列出紀錄，不判定原因，也不區分站台環境；現場環境類型多，案例僅為示例。設備訊息保留原文，旁邊附中文標記。標記字樣位於 `config/rules.yaml` 的 `outage_marks`；目前以模擬資料驗證，未標記的警告以上紀錄仍會列出。
+
 ### 證據包與行號核對
 
 `analyze` 會一併產生 `out/evidence.md`。將其交由人工或 AI 分析，回答存成 `answer.md` 後核對：
@@ -329,16 +348,17 @@ pytest --cov=lac --cov-report=term-missing         # 覆蓋率
 pytest --html=out/pytest-report.html --self-contained-html   # HTML 測試報告
 ```
 
-### 目前結果（v1.1.0a15，共 247 個案例）
+### 目前結果（v1.1.0a16，共 282 個案例）
 
 | 環境 | 通過 | 略過 | 失敗 |
 |---|---:|---:|---:|
-| 建置環境（Linux，Python 3.11、3.12、3.13，含 PostgreSQL 16 與平台 repo） | 247 | 0 | 0 |
+| 建置環境（Linux，Python 3.11、3.12、3.13，含 PostgreSQL 16 與平台 repo） | 282 | 0 | 0 |
 | 使用者環境（Windows，Node.js 22，含平台 repo；PostgreSQL 未啟用），v1.1.0a12 | 180 | 8 | 0 |
 | 使用者環境（Windows，Node.js 22，含平台 repo；PostgreSQL 未啟用），v1.1.0a14 | 226 | 8 | 0 |
-| 使用者環境（Windows），v1.1.0a15 | 待確認 | 待確認 | 待確認 |
+| 使用者環境（Windows；PostgreSQL 未啟用），v1.1.0a15 | 239 | 8 | 0 |
 | GitHub Actions（Python 3.11、3.13，含 PostgreSQL 與平台 repo；Docker 工作另行通過），v1.1.0a14 | 234 | 0 | 0 |
-| GitHub Actions，v1.1.0a15 | 待確認 | 待確認 | 待確認 |
+| GitHub Actions（Python 3.11、3.13；Docker 工作另行通過），v1.1.0a15 | 247 | 0 | 0 |
+| 使用者環境（Windows）、GitHub Actions，v1.1.0a16 | 待確認 | 待確認 | 待確認 |
 
 略過的項目需要額外環境，不影響其他測試：
 
@@ -365,6 +385,7 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 | `test_end_to_end.py` | 5 | 命令列完整流程、各輸出檔一致性、SQLite、輸出不含機敏值 |
 | `test_cells.py` | 50 | 3GPP、設備商與開放原始碼軟體的小區寫法、不同站點的相同編號、不同小區獨立、同小區去重、不誤認其他數字、既有判斷特徵不變 |
 | `test_units.py` | 23 | RRU、RRH、RMOD 與載波各自獨立、同單元去重、不誤認溫度與電壓等數值 |
+| `test_outage.py` | 35 | 站台失連前後的異常、時間範圍、標記字樣、解除訊息、相同訊息合併、模擬案例、儀表板貼上 |
 | `test_alarm_listing.py` | 13 | 告警列表解析、嚴重度、表頭時區、設備名稱來源、重複匯出不累加、終端機顏色碼、其他內容仍列為無法解析 |
 | `test_evidence.py` | 17 | 根因切片、行號可回溯原始行、遮蔽與位址代號、格式跳脫、回答核對、命令列流程 |
 | `test_bridge.py` | 6 | 匯出合約、5000 筆與 2 MB 拆檔、平台合約測試 |
@@ -464,9 +485,9 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 | 去重跨批次 | 去重狀態目前只在單次分析內；可把開啟中的事件存入資料庫，跨批次延續時間窗 |
 | 站點對照表 | 站點代碼目前由 host 命名規則推導；可改讀設備清單對照表 |
 | 規則維護介面 | 提供規則檔的檢查與試跑畫面，降低新增規則的門檻 |
-| 測試用戶端套件 | `starlette.testclient` 已提示 `httpx` 將由 `httpx2` 取代，待相依套件穩定後更換 |
+| 測試用戶端套件 | `starlette.testclient` 的 `httpx` 棄用提示已於 v1.1.0a16 改用 `httpx2` 解決 |
 | Ollama 改寫說明的評估 | 建立固定案例集，比對改寫說明與規則式說明的正確性，再決定是否預設啟用 |
-| 覆蓋率門檻 | v1.1.0a15 於建置環境量得 94%，尚未在 CI 設定最低門檻 |
+| 覆蓋率門檻 | v1.1.0a16 於建置環境量得 94%，尚未在 CI 設定最低門檻 |
 
 ## 資料來源
 
