@@ -1,3 +1,5 @@
+import pytest
+
 from conftest import TZ
 from lac.parsers import parse_line, parse_lines, redact
 
@@ -52,4 +54,27 @@ def test_secrets_are_masked_in_message_and_raw():
     assert "password=****" in r["message"]
     assert redact("Authorization: Bearer abcDEF123456.xyz") == "Authorization: Bearer ****"
     assert redact('api_key: "k-123" token=abc') == "api_key: **** token=****"
+    # 未含機敏值的一般訊息不受影響
     assert redact("Failed password for invalid user admin") == "Failed password for invalid user admin"
+
+
+@pytest.mark.parametrize("text", [
+    "password='{} y'", "access_token: {}", '{{"api_key": "{}"}}', '{{"password":"a\\"{}"}}', "AWS_SECRET_ACCESS_KEY={}",
+    "client_secret={}", "secret_key={}", "dbPassword={}", "postgres://u:{}@db/x", "redis://:{}@cache", "X-Api-Key: {}",
+])
+def test_secret_spellings_are_masked(text):
+    masked = redact(text.format("Demo0nly"))
+    assert "Demo0nly" not in masked and " y'" not in masked
+
+
+@pytest.mark.parametrize("key", ["sk-" + "a1" * 12, "ghp_" + "a1" * 15, "AKIA" + "A1" * 8, "eyJhbGci.eyJzdWIi.c2ln"])
+def test_known_key_formats_are_masked(key):
+    assert redact(f"call failed {key} end") == "call failed **** end"
+
+
+@pytest.mark.parametrize("text", [
+    "Interface Gi0/1, changed state to down", "GET http://10.0.0.1:8080/a?b=1 user@example", "tokens used 5",
+    "S1 setup failure cell 3", "risk-assessment-of-long-names",
+])
+def test_ordinary_messages_are_unchanged(text):
+    assert redact(text) == text

@@ -38,7 +38,7 @@ DESCRIPTIONS = {
     OTHER: "正常運作訊息，或不屬於以上任何一類",
 }
 
-_RE_ADDRESS = re.compile(
+RE_ADDRESS = re.compile(
     r"\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[0-9a-f]{2}(?::[0-9a-f]{2}){5}\b", re.IGNORECASE)
 
 
@@ -53,7 +53,7 @@ def categories(cfg: dict) -> list[str]:
 
 def sanitize(message: str) -> str:
     """送出前再次遮蔽機敏值，並移除 IP 與 MAC 位址。"""
-    return _RE_ADDRESS.sub("<ADDR>", redact(message))[:500]
+    return RE_ADDRESS.sub("<ADDR>", redact(message))[:500]
 
 
 def build_request(items: list[dict], allowed: list[str]) -> dict:

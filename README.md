@@ -13,7 +13,7 @@ Log 解析、嚴重度分類、告警去重與優先序工具，並可把結果�
 
 本工具把原始 log 整理成「去重後、已排序」的事件清單：
 
-- 同一設備、同一錯誤在 5 分鐘內只產生一筆事件。
+- 同一設備、同一小區、同一錯誤在 5 分鐘內只產生一筆事件；不同小區各自獨立。
 - 依嚴重度、頻率與影響範圍計分，列出優先處理順序，計分組成全部可檢視。
 - 事件可匯入 OSS Alarm Intelligence，由平台接續做同站點關聯與根因判定。
 
@@ -37,6 +37,8 @@ flowchart LR
   W --> K
   K --> O1[events.csv／events.json]
   K --> O2[report.html]
+  K --> E[evidence.md／evidence.json<br>evidence.py]
+  E -.->|"人工或 AI 分析後的回答"| EC[核對行號<br>check_answer]
   K --> O3[(SQLite 或 PostgreSQL<br>store.py)]
   O3 -.->|"搬遷並逐表核對<br>migrate.py"| PG[(PostgreSQL)]
   PG -.->|"backup_drill.sh"| BK[備份檔與還原演練]
@@ -51,10 +53,10 @@ flowchart LR
 |---|---|
 | 解析 | regex 解析 syslog（RFC 3164，含或不含 PRI）、網路設備 log（`%FAC-SEV-MNEMONIC`）、應用程式文字 log；JSON 行以結構化方式解析。取出 timestamp、host、severity、message、error code |
 | 分類 | 來源嚴重度對應為 INFO、WARNING、ERROR、CRITICAL；`config/rules.yaml` 的事件規則只會把嚴重度往上調 |
-| 去重聚合 | 同一 host、同一錯誤（錯誤碼，無錯誤碼時用規則編號或訊息特徵），自首筆起算 300 秒內只產生一筆事件 |
+| 去重聚合 | 同一 host、同一小區、同一錯誤（錯誤碼，無錯誤碼時用規則編號或訊息特徵），自首筆起算 300 秒內只產生一筆事件 |
 | 優先序 | 分數＝嚴重度＋頻率＋影響範圍，三個組成都保留在輸出中 |
 | 輔助說明 | 依規則檔產生事件說明、可能原因、建議處理 |
-| 機敏值遮蔽 | 訊息中的 password、token、secret、api_key、community、Bearer 值在解析時即換成 `****`，所有輸出與資料庫都不含原值 |
+| 機敏值遮蔽 | 訊息中的 password、token、secret、api_key、community、Bearer 值（含 `access_token`、`client_secret`、JSON 欄位、連線字串密碼與常見金鑰格式）在解析時即換成 `****`。`password is …` 這類自然語句不在遮蔽範圍 |
 
 計分方式、資料庫與 LLM 類別建議的設計細節見 [docs/design.md](docs/design.md)。
 
@@ -95,7 +97,7 @@ flowchart LR
 | 嚴重度對應 | CRITICAL→critical、ERROR→major、WARNING→warning；INFO 不匯出 |
 | 站點代碼 | 由 host 依 `site_id_pattern` 取出（`TPE-A03-RTR01` → `TPE-A03`）；不符合者以 host 本身為站點 |
 | 根因規則命中 | 事件規則的 `canonical` 文字對應平台 `rca_rules.yaml` 的比對樣式（Transmission、Power、Hardware、Cell） |
-| 重複匯入 | 相同 log 重新分析會得到相同的三個鍵值欄位，平台的重複檢查可辨識。描述含聚合次數（例如 `x12`），同一份 log 後續增加內容而使次數改變時，該事件會視為新告警 |
+| 重複匯入 | 相同 log 重新分析會得到相同的三個鍵值欄位，平台的重複檢查可辨識。描述含小區（例如 `cell 3`）與聚合次數（例如 `x12`），同一份 log 後續增加內容而使次數改變時，該事件會視為新告警。v1.1.0a12 以前匯出的告警沒有小區，含小區的事件重新匯入時也會視為新告警 |
 
 匯入方式二選一：
 
@@ -129,6 +131,7 @@ src/lac/outputs.py       CSV、JSON、HTML
 src/lac/store.py         SQLite 與 PostgreSQL
 src/lac/migrate.py       資料庫搬遷與核對
 scripts/backup_drill.sh  備份與還原演練
+src/lac/evidence.py      證據包與回答行號核對
 src/lac/bridge.py        OSS Alarm Intelligence 匯出與送出
 src/lac/llm.py           選用的 Ollama 改寫
 src/lac/review.py        人工判斷流程
@@ -164,12 +167,13 @@ docs/                    設計細節、評測紀錄、測試與驗證紀錄
 
 - 解析三類 log 來源、四種格式：syslog、網路設備 log、應用程式文字 log、應用程式 JSON log。
 - 四級嚴重度分類：INFO、WARNING、ERROR、CRITICAL。
-- 告警去重與聚合：同一設備、同一錯誤 300 秒內只產生一筆事件，保留次數與首末時間。
+- 告警去重與聚合：同一設備、同一小區、同一錯誤 300 秒內只產生一筆事件，保留次數與首末時間。
 - 優先序計分與 P1–P4 分級，計分組成可檢視。
 - 規則式事件說明、可能原因、建議處理，並標明為輔助分析。
 - 機敏值遮蔽。
 - 無法解析的行不丟棄，列於報告與 JSON。
 - 輸出 CSV、JSON、單檔 HTML 報告、SQLite。
+- 證據包：時間軸與最早錯誤的前後文，全部附檔名與行號；可核對回答引用的行號是否存在。
 - 匯出 OSS Alarm Intelligence 匯入檔，並可用 `push` 指令送出。
 - FastAPI 端點與 Streamlit 儀表板。
 - 選用 Ollama 改寫前 10 筆事件的說明。
@@ -233,6 +237,7 @@ streamlit run dashboard.py                        # 儀表板
 | `events.csv`、`events.json` | 去重後事件與優先序；JSON 另含統計與無法解析的行 |
 | `review_queue.csv` | 待人工處理清單，含抽查事件 |
 | `report.html` | 單檔報告，手機與桌機皆可開啟 |
+| `evidence.md`、`evidence.json` | 證據包，以及可引用的行號清單 |
 | `lac.db` | SQLite，每次分析為一個 run |
 | `alarm_export_NNN.csv`、`alarm_export_manifest.json` | OSS Alarm Intelligence 匯入檔 |
 
@@ -267,6 +272,22 @@ python -m lac review approve --signature "<特徵>" --mode observe --by <核准�
 可用類別：`capacity`、`cell`、`change`、`database`、`environment`、`hardware`、`power`、`security`、`synchronization`、`transmission`、`other`。
 
 判斷紀錄存於 `review/decisions.csv`，含設備名稱與訊息，已列入 `.gitignore`。`config/learned.yaml` 會納入版本控制，內含訊息特徵；使用真實 log 時，提交前需確認不含機敏內容。以 Excel 另存為 CSV 亦可匯入。
+
+### 證據包與行號核對
+
+`analyze` 會一併產生 `out/evidence.md`。將其交由人工或 AI 分析，回答存成 `answer.md` 後核對：
+
+```bash
+python -m lac check answer.md --evidence out/evidence.json
+```
+
+| 結束碼 | 意義 |
+|---|---|
+| 0 | 每條假設都有證據包內的行號與驗證指令，或回答為「證據不足」 |
+| 1 | 行號不存在、缺檔名、缺行號或缺驗證指令 |
+| 2 | 檔案無法讀取 |
+
+核對通過只表示行號存在，不表示推論正確。證據包已遮蔽機敏值並將 IPv4 與 MAC 換成代號，但**保留設備名稱與檔名**，提供給外部服務前需自行確認。
 
 ### 資料庫搬遷
 
@@ -307,19 +328,19 @@ pytest --cov=lac --cov-report=term-missing         # 覆蓋率
 pytest --html=out/pytest-report.html --self-contained-html   # HTML 測試報告
 ```
 
-### 目前結果（v1.1.0a10，共 121 個案例）
+### 目前結果（v1.1.0a12，共 188 個案例）
 
 | 環境 | 通過 | 略過 | 失敗 |
 |---|---:|---:|---:|
-| 建置環境（Linux，Python 3.13） | 112 | 9 | 0 |
-| 使用者環境（Windows） | 待確認 | 待確認 | 待確認 |
+| 建置環境（Linux，Python 3.11、3.12、3.13，含 PostgreSQL 16 與平台 repo） | 188 | 0 | 0 |
+| 使用者環境（Windows，Node.js 22，含平台 repo；PostgreSQL 未啟用） | 180 | 8 | 0 |
 | GitHub Actions（Python 3.11、3.13、Docker） | 待確認 | 待確認 | 待確認 |
 
 略過的項目需要額外環境，不影響其他測試：
 
 | 測試 | 啟用方式 |
 |---|---|
-| 平台銜接，2 項 | 設定 `OSS_ALARM_REPO` 為平台 repo 的本機路徑，並安裝 Node.js 22 |
+| 平台銜接，3 項 | 設定 `OSS_ALARM_REPO` 為平台 repo 的本機路徑，並安裝 Node.js 22 |
 | PostgreSQL，8 項 | 設定 `LAC_TEST_PG=postgresql://` 與 `PG*` 連線變數 |
 | `test_api.py`，1 項 | 安裝 `requirements-dev.txt` |
 
@@ -329,17 +350,19 @@ git clone https://github.com/alaakita-code/oss-alarm-intelligence ../oss-alarm-i
 OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_push.py
 ```
 
-平台銜接測試使用平台 repo 的實際程式：一項驗證匯出檔的解析、正規化與根因規則；另一項以 `tests/platform_server.mjs` 在本機啟動平台（SQLite 取代 D1），從 log 分析執行到事件歸類。
+平台銜接測試使用平台 repo 的實際程式：一項驗證匯出檔的解析、正規化與根因規則；其餘兩項以 `tests/platform_server.mjs` 在本機啟動平台（SQLite 取代 D1），從 log 分析執行到事件歸類。
 
 ### 測試內容
 
 | 測試檔 | 案例數 | 涵蓋內容 |
 |---|---|---|
-| `test_parsers.py` | 8 | 四種格式解析、嚴重度對應、無法解析的行、機敏值遮蔽 |
+| `test_parsers.py` | 28 | 四種格式解析、嚴重度對應、無法解析的行、機敏值遮蔽 |
 | `test_pipeline.py` | 14 | 分類、去重時間窗邊界（299／300／301 秒）、優先序計分、規則檔檢查 |
 | `test_end_to_end.py` | 5 | 命令列完整流程、各輸出檔一致性、SQLite、輸出不含機敏值 |
+| `test_cells.py` | 29 | 小區編號的各種寫法、不同小區獨立、同小區去重、不誤認其他數字、既有判斷特徵不變 |
+| `test_evidence.py` | 17 | 根因切片、行號可回溯原始行、遮蔽與位址代號、格式跳脫、回答核對、命令列流程 |
 | `test_bridge.py` | 6 | 匯出合約、5000 筆與 2 MB 拆檔、平台合約測試 |
-| `test_push.py` | 27 | Token 傳送與檢查、HTTPS 限制、不跟隨重新導向、錯誤回報不含 Token、筆數核對、對平台實際程式的端對端測試 |
+| `test_push.py` | 28 | Token 傳送與檢查、HTTPS 限制、不跟隨重新導向、錯誤回報不含 Token、筆數核對、對平台實際程式的端對端測試 |
 | `test_review.py` | 16 | 待處理清單、抽查、匯入檢查、累積門檻、觀察與自動分類、停用、5G 斷線事件 |
 | `test_api.py` | 1 | API 完整流程 |
 | `test_readme.py` | 2 | README 流程圖語法與圖片路徑 |
@@ -354,7 +377,8 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 | 以真實 Gemini API 執行 `analyze` | 尚未在使用者環境中執行（NOT RUN） |
 | 人工判斷的累積門檻 | 尚無實際累積資料可校正 |
 | Ollama 改寫說明 | 未以實際模型執行 |
-| Python 3.12、儀表板手機寬度、覆蓋率數值 | 待確認 |
+| 儀表板手機寬度 | 待確認 |
+| 以真實 log 與真實 AI 回答使用證據包 | 尚未在使用者環境中執行（NOT RUN） |
 
 ## CI/CD
 
@@ -390,8 +414,9 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 | 平台匯入 | 正式網站：送出 16 筆，匯入 16 筆，0 筆錯誤（2026-12-26） |
 | 平台根因命中 | 4 條平台規則命中（R-TX-001、R-PWR-001、R-HW-001、R-CELL-001） |
 | 平台關聯 | 正式網站：TPE-A03 的 5 筆告警併為 1 個事件，根因候選為傳輸中斷，與本機結果一致 |
-| 破壞測試 | 2 項（規則文字改名、去重時間窗改為 1 秒）均被測試攔下 |
-| 機敏值 | 模擬 log 中 2 處機敏值，在 6 個輸出檔（含資料庫）中出現 0 次 |
+| 破壞測試 | 10 項（小區不列入鍵值、事件編號不含小區、平台描述不含小區、規則文字改名、去重時間窗改為 1 秒、切片不分種類、不核對行號、末行號不更新、取消連線字串遮蔽、證據包不遮蔽）均被測試攔下 |
+| 機敏值 | 模擬 log 中 2 處機敏值，在 9 個輸出檔（含資料庫）中出現 0 次 |
+| 證據包 | 模擬大量連鎖錯誤：50,000 行整理為 85 行，注入的根因有列入，分析加輸出約 1.6 秒 |
 
 ### 分類準確率
 
@@ -418,6 +443,8 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 | 人工判斷門檻 | 累積實際判斷紀錄後，檢討 20 筆、95% 等初始值是否合適 |
 | 儀表板顯示待人工處理清單 | 目前僅 HTML 報告與 CSV 提供 |
 | 開放原始碼 log 格式 | 目前只取訊息文字評測；完整 log 行的解析尚未支援，可用 Open5GS 實際執行產生的 log 驗證 |
+| 小區編號寫法 | `cell_id_patterns` 依常見寫法撰寫，尚未以真實 log 驗證；扇區（sector）未獨立，因磁碟訊息也使用該字 |
+| 人工判斷筆數的計算 | 不同小區各計一筆，單一故障影響多個小區時筆數會較快累積；取得實際紀錄後檢討門檻 |
 | 同步類規則 | v1.1.0a7 新增「同步」類別，目前無規則 |
 | 環境類規則 | 溫度、濕度、淹水等告警目前無規則；新增時需以評測資料以外的樣本撰寫，避免規則遷就測試題 |
 | 硬體規則誤判 | `E-HW-001` 的 `board.*(fault\|fail)` 允許中間夾雜任意文字；收斂時需以評測資料以外的樣本撰寫與驗證 |
@@ -428,7 +455,7 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 | 規則維護介面 | 提供規則檔的檢查與試跑畫面，降低新增規則的門檻 |
 | 測試用戶端套件 | `starlette.testclient` 已提示 `httpx` 將由 `httpx2` 取代，待相依套件穩定後更換 |
 | Ollama 改寫說明的評估 | 建立固定案例集，比對改寫說明與規則式說明的正確性，再決定是否預設啟用 |
-| 覆蓋率門檻 | 取得首次覆蓋率數值後，在 CI 設定最低門檻 |
+| 覆蓋率門檻 | v1.1.0a12 於建置環境量得 93%；待 CI 取得數值後設定最低門檻 |
 
 ## 資料來源
 

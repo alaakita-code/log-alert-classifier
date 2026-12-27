@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import ADVISORY_NOTICE, bridge, classifier, evaluate, llm, migrate, outputs, review, store
+from . import ADVISORY_NOTICE, bridge, classifier, evaluate, evidence, llm, migrate, outputs, review, store
 from .pipeline import DEFAULT_RULES, load_rules
 from .samples import write_samples
 from .service import analyze_texts
@@ -47,6 +47,7 @@ def cmd_analyze(args) -> int:
     outputs.write_json(result, out / "events.json")
     outputs.write_html(result, out / "report.html")
     review.write_queue(result["events"], out / "review_queue.csv")
+    bundle = evidence.write_files(result, sources, out)
     conn = store.connect(out / "lac.db")
     run_id = store.save_run(conn, result)
     conn.close()
@@ -58,14 +59,29 @@ def cmd_analyze(args) -> int:
     print("各優先級事件數：" + json.dumps(stats["events_by_priority"], ensure_ascii=False))
     for ev in result["events"][: args.top]:
         print(f"  {ev['rank']:>2}. {ev['priority']} {ev['level']:<8} 分數 {ev['priority_score']:>3} "
-              f"x{ev['count']:<3} {ev['host']} {ev['canonical'] or ev['sample_message'][:50]}")
+              f"x{ev['count']:<3} {ev['host']} {'小區 ' + ev['cell_id'] + ' ' if ev['cell_id'] else ''}{ev['canonical'] or ev['sample_message'][:50]}")
     if manifest:
         print(f"平台匯入檔：{manifest['exported_rows']} 筆，{len(manifest['files'])} 個檔案，"
               f"低於 {manifest['min_level']} 而略過 {manifest['skipped_below_min_level']} 筆")
     print(f"待人工處理：{stats['review_unmatched']} 筆，另抽查 {stats['review_spot_check']} 筆（review_queue.csv）")
+    print(f"證據包：{len(bundle['timeline'])} 筆事件，{len(bundle['refs'])} 個可引用行號（evidence.md）")
     print(f"輸出目錄：{out}")
     print(ADVISORY_NOTICE)
     return 0
+
+
+def cmd_check(args) -> int:
+    try:
+        data = json.loads(Path(args.evidence).read_text(encoding="utf-8"))
+        problems = evidence.check_answer(Path(args.answer).read_text(encoding="utf-8-sig"), data)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"無法核對：{exc}", file=sys.stderr)
+        return 2
+    for text in problems:
+        print(text)
+    if not problems:
+        print("行號與欄位核對相符（不代表推論正確，仍需人員判斷）")
+    return 1 if problems else 0
 
 
 def cmd_evaluate(args) -> int:
@@ -171,6 +187,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ollama-top", type=int, default=10)
     _add_llm_options(p)
     p.set_defaults(func=cmd_analyze)
+
+    p = sub.add_parser("check", help="核對分析回答引用的行號是否存在於證據包")
+    p.add_argument("answer", help="回答的文字檔")
+    p.add_argument("--evidence", default="out/evidence.json")
+    p.set_defaults(func=cmd_check)
 
     p = sub.add_parser("evaluate", help="以標註資料計算規則、LLM 與混合式的分類準確率")
     p.add_argument("--labels", default="data/eval/labels.csv")
