@@ -334,7 +334,7 @@ pytest --html=out/pytest-report.html --self-contained-html   # HTML 測試報告
 |---|---:|---:|---:|
 | 建置環境（Linux，Python 3.11、3.12、3.13，含 PostgreSQL 16 與平台 repo） | 234 | 0 | 0 |
 | 使用者環境（Windows，Node.js 22，含平台 repo；PostgreSQL 未啟用），v1.1.0a12 | 180 | 8 | 0 |
-| 使用者環境（Windows），v1.1.0a14 | 待確認 | 待確認 | 待確認 |
+| 使用者環境（Windows，Node.js 22，含平台 repo；PostgreSQL 未啟用），v1.1.0a14 | 226 | 8 | 0 |
 | GitHub Actions（Python 3.11、3.13，含 PostgreSQL 與平台 repo；Docker 工作另行通過） | 234 | 0 | 0 |
 
 略過的項目需要額外環境，不影響其他測試：
