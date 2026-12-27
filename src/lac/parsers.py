@@ -160,7 +160,7 @@ def parse_line(line: str, year: int, tz: timezone) -> dict | None:
             level = WORD_LEVEL.get(word) or level_from_message(msg)
             code = str(obj.get("code") or obj.get("error_code") or "") or _find_code(msg)
             rec = _record(dt, host, "app_json", level, code, msg, raw)
-            cell = next((obj[k] for k in ("cell_id", "cellId", "cell") if obj.get(k) is not None), "")
+            cell = next((obj[k] for k in ("cell_id", "cellId", "cell", "cellLocalId", "cell_num", "cellName", "nci", "pci") if obj.get(k) is not None), "")
             rec["cell_id"] = redact(clean(str(cell))).strip() if isinstance(cell, (str, int)) else ""
             return rec
         return None

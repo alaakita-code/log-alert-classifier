@@ -7,11 +7,17 @@ site_id_pattern: '^([A-Z]{3}-[A-Z]\d{2})'   # 由 host 取出站點代碼；不�
 
 # 由訊息取出小區編號；不同小區各自獨立，不併為同一事件。由上而下，第一條有符合者生效，不分大小寫。
 # 不含 sector：磁碟訊息也使用該字，會使同一硬碟故障無法去重。
+# 一條規則有多個括號時，以斜線相連，用來保留上層設備；同一來源轉送多台設備的 log 時才不會混淆。
 cell_id_patterns:
-  - '(?:EUtranCell(?:FDD|TDD)|NRCell(?:DU|CU)|UtranCell)\s*=\s*([\w-]+)'
-  - '(?:\bcell|小區)(?:[\s_-]?id)?[\s=:#(\["-]*(?!(?:S1|X2|N[1-6]|[2-5]G)\b)(?!\d+(?:\.\d+)?\s*(?:%|dBm?\b|ms\b|s\b|[kMG]bps\b|UEs?\b|users?\b))((?=[\w-]*\d)[\w-]+)'
+  # Ericsson／3GPP 物件名稱
+  - '(?:MeContext=([\w.-]+),(?:\w+=[\w.-]+,)*)?\b(?:EUtranCell(?:FDD|TDD)|NRCell(?:DU|CU)|UtranCell)\s*=\s*([\w-]+)'
+  # Nokia 物件名稱；2G 的小區為 BCF 之下的 BTS
+  - '\b((?:(?:RNC|BSC|MRBTS|SBTS|LNBTS|NRBTS|WBTS)-\d+/)*(?:(?:LNCEL|NRCELL|WCEL)-\d+|BCF-\d+/BTS-\d+))\b'
+  # 一般欄位與文字：cell 1、cell_id=1、CELL_NUM=1、nRCellDUId=1、小區 1
+  - '(?:(?<![A-Za-z0-9_])(?:(?:nr|lte|n_id|source|target|serving)[\s_-]?)?cell(?:DU|CU)?|小區)(?:[\s_-]?(?:local[\s_-]?)?(?:id(?:entity)?|num(?:ber)?|name))?[\s=:#(\["-]*(?!(?:S1|X2|N[1-6]|[2-5]G)\b)(?!\d+(?:\.\d+)?\s*(?:%|dBm?\b|ms\b|s\b|[kMG]bps\b|UEs?\b|users?\b))((?=[\w-]*\d)[\w-]+)'
+  - '\bcell[\s_-]?name\s*[=:]\s*"?([\w-]+)'
   - '\b(?:NCI|ECI|NCGI|ECGI|CGI)\s*[=:]\s*([\w-]+)'
-  - '\bPCI\s*[=:#]?\s*(\d{1,4})\b(?![:.])'
+  - '\b(?:(?:nR)?PCI|phys?CellId)\s*[=:#]?\s*(\d{1,4})\b(?![:.]\w)'
 
 severity_score: {CRITICAL: 100, ERROR: 60, WARNING: 30, INFO: 5}
 frequency_score_cap: 30            # 頻率分數上限，計算式為 10 × log2(次數)

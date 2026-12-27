@@ -48,7 +48,7 @@ def site_of(host: str, cfg: dict) -> str:
 def cell_of(message: str, cfg: dict) -> str:
     """取出訊息中的小區編號；提到多個小區時依出現順序以逗號相連，沒有則為空字串。"""
     for pattern in cfg["_cell_re"]:
-        found = [m.group(1).upper() for m in pattern.finditer(message)]
+        found = ["/".join(filter(None, m.groups())).upper() for m in pattern.finditer(message)]
         if found:
             return ",".join(dict.fromkeys(found))
     return ""

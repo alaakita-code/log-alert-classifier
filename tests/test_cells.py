@@ -13,6 +13,12 @@ FORMS = [
     "radio link lost cell {}", "Cell {} offline, S1 link down", "code=RAN-3001 setup rejected cell_id={}",
     "interference high PCI={}", "NRCellDU=TPEA03{} disabled", "EUtranCellFDD=A{} disabled", "小區 {} 無話務",
     "traffic zero cellId: {}", "handover failed NCI=88{}", "release cause 5 on cell #{}",
+    # Nokia
+    "MRBTS-9876/LNBTS-9876/LNCEL-{} CELL FAULTY", "MRBTS-9876/NRBTS-9876/NRCELL-{} CELL FAULTY",
+    "RNC-1010/WBTS-100/WCEL-{} CELL FAULTY", "BSC-1234/BCF-100/BTS-10{} CELL FAULTY",
+    # Samsung、Amarisoft、srsRAN 與 3GPP 欄位
+    "CELL_NUM={} out of service", "n_id_cell: {} rejected", "slot late pci=50{}:", "cellLocalId={} fault",
+    "nRCellDUId={} fault", "NR Cell Identity: {} fault", "physCellId={} fault", "nRPCI={} fault",
 ]
 
 
@@ -28,6 +34,17 @@ def test_each_cell_is_its_own_event_and_repeats_still_collapse(cfg, form):
     assert len({e["cell_id"] for e in events}) == len({e["event_id"] for e in events}) == 2
 
 
+@pytest.mark.parametrize("a,b", [
+    ("MRBTS-1/LNBTS-1/LNCEL-1 fault", "MRBTS-2/LNBTS-2/LNCEL-1 fault"),
+    ("MeContext=GNB1,ManagedElement=1,GNBDUFunction=1,NRCellDU=1 fault",
+     "MeContext=GNB2,ManagedElement=1,GNBDUFunction=1,NRCellDU=1 fault"),
+    ("cellName=NORTH fault", "cellName=SOUTH fault"),
+])
+def test_same_cell_number_on_another_site_is_separate(cfg, a, b):
+    """同一主機轉送多台設備的告警時，小區編號相同也不可併在一起。"""
+    assert sorted(e["count"] for e in analyse(cfg, [a, b, a], host="OSS1")["events"]) == [1, 2]
+
+
 def test_cell_from_json_field_including_zero(cfg):
     rows = [json.dumps({"timestamp": f"2026-01-05T08:00:0{i}Z", "level": "error", "host": "H1",
                         "message": "setup rejected", "cell_id": n}) for i, n in enumerate((0, 1, 0))]
@@ -38,7 +55,8 @@ def test_cell_from_json_field_including_zero(cfg):
 @pytest.mark.parametrize("message", [
     "sleeping cell suspected: zero traffic for 60 minutes", "NR cell setup failure", "Cell S1 link down",
     "cell 95% PRB used", "cell 12 UEs attached", "cell 30 dB margin", "cancelled 5 jobs", "excellent 7",
-    "pci 0000:03:00.0: BAR 0 failed", "I/O error, dev sda, sector 82133", "PCI bus reset", "Interface Gi0/1 down",
+    "pci 0000:03:00.0: BAR 0 failed", "pci 0000:af:00.0 reset", "MRBTS-9876/LNBTS-9876 fault", "BTS-12 fault",
+    "sleepingCell=true", "active_cell=3", "I/O error, dev sda, sector 82133", "PCI bus reset", "Interface Gi0/1 down",
 ])
 def test_other_numbers_are_not_taken_as_cells(cfg, message):
     assert cell_of(message, cfg) == ""
@@ -48,6 +66,7 @@ def test_several_cells_keep_order(cfg):
     assert cell_of("handover from cell 1 to cell 2 failed", cfg) == "1,2"
     assert cell_of("handover from cell 2 to cell 1 failed", cfg) == "2,1"
     assert cell_of("cell 1 locked, cell 1 PCI=101", cfg) == "1"
+    assert cell_of("source_cell=1 target_cell=2 failed", cfg) == "1,2"
 
 
 def test_same_second_cells_survive_storage_and_platform_duplicate_check(cfg, tmp_path):
