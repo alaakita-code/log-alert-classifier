@@ -98,6 +98,8 @@ def classify(record: dict, cfg: dict) -> dict:
     out["site_id"] = site_of(record["host"], cfg)
     out["cell_id"] = (record.get("cell_id") or "").upper() or cell_of(record["message"], cfg)
     out["unit_id"] = unit_of(record["message"], cfg)
+    if not out["cell_id"] and not out["unit_id"]:
+        out["unit_id"] = record.get("object", "").upper()      # 列表已寫明告警物件，不同物件各自獨立
     out["signature"] = record["error_code"] or out["rule_id"] or fingerprint(record["message"])
     return out
 

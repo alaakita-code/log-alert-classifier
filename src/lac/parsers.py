@@ -1,4 +1,4 @@
-"""原始 log 解析：syslog、應用程式 log（文字與 JSON）、網路設備 log。
+"""原始 log 解析：syslog、應用程式 log（文字與 JSON）、網路設備 log、設備告警列表。
 
 每一行解析為 dict：ts（epoch 秒）、timestamp（ISO 8601）、host、source_type、
 base_level、error_code、message、raw。無法解析的行不丟棄，由 parse_lines 另外回傳。
@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime, timedelta, timezone
+
+from .alarm_listing import Session
 
 _TS = (
     r"(?P<ts>\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?"
@@ -55,9 +57,12 @@ RE_MSG_ERR = re.compile(r"(?i)\b(error|failed|failure|denied|refused)\b")
 RE_MSG_WARN = re.compile(r"(?i)\b(warn|warning|degraded|retry|timeout)\b")
 
 
+RE_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")  # 終端機的顏色與游標控制碼
+
+
 def clean(text: str) -> str:
-    """換掉資料庫無法儲存的字元（NUL 與不成對的代理字元），避免單行損毀使整批寫入失敗。"""
-    return text.replace("\x00", "\ufffd").encode("utf-8", "replace").decode("utf-8")
+    """移除終端機控制碼，並換掉資料庫無法儲存的字元（NUL 與不成對的代理字元），避免單行損毀使整批寫入失敗。"""
+    return RE_ANSI.sub("", text).replace("\x00", "\ufffd").encode("utf-8", "replace").decode("utf-8")
 
 
 def redact(text: str) -> str:
@@ -201,12 +206,22 @@ def parse_line(line: str, year: int, tz: timezone) -> dict | None:
 
 
 def parse_lines(lines, year: int, tz: timezone, source: str = "") -> tuple[list[dict], list[dict]]:
-    """回傳（已解析紀錄, 無法解析的行）。空白行不計入任何一方。"""
+    """回傳（已解析紀錄, 無法解析的行）。空白行與 告警列表的框線、表頭不計入任何一方。"""
     records, unparsed = [], []
+    listing = Session(source, tz)
     for number, line in enumerate(lines, start=1):
+        line = RE_ANSI.sub("", line)
         if not line.strip():
             continue
-        rec = parse_line(line, year, tz)
+        alarm = listing.feed(line)
+        if alarm is True:
+            continue
+        if alarm:
+            rec = _record(alarm["dt"], alarm["host"], "alarm_listing", alarm["level"], alarm["problem"],
+                          alarm["message"], line.rstrip("\r\n"))
+            rec["object"] = redact(clean(alarm["object"]))
+        else:
+            rec = parse_line(line, year, tz)
         if rec is None:
             unparsed.append({"source": source, "line_number": number, "raw": redact(clean(line.rstrip("\r\n")))})
         else:

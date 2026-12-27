@@ -74,7 +74,8 @@ def build(result: dict, sources: dict[str, str], context: int = CONTEXT_LINES,
     timeline = [{
         "first_ref": e["first_ref"], "last_ref": e["last_ref"], "first_seen": e["first_seen"],
         "count": e["count"], "level": e["level"], "priority": e["priority"],
-        "host": show(e["host"]), "cell": show(e["cell_id"]), "unit": show(e["unit_id"]), "message": show(f"{e['error_code']} {e['sample_message']}".strip()),
+        "host": show(e["host"]), "cell": show(e["cell_id"]), "unit": show(e["unit_id"]), "message": show(
+            e["sample_message"] if e["error_code"] in e["sample_message"] else f"{e['error_code']} {e['sample_message']}"),
     } for e in sorted(listed.values(), key=_time_order)]
 
     lines = {name: text.splitlines() for name, text in sources.items()}

@@ -51,7 +51,7 @@ flowchart LR
 
 | 階段 | 做法 |
 |---|---|
-| 解析 | regex 解析 syslog（RFC 3164，含或不含 PRI）、網路設備 log（`%FAC-SEV-MNEMONIC`）、應用程式文字 log；JSON 行以結構化方式解析。取出 timestamp、host、severity、message、error code |
+| 解析 | regex 解析 syslog（RFC 3164，含或不含 PRI）、網路設備 log（`%FAC-SEV-MNEMONIC`）、應用程式文字 log；JSON 行以結構化方式解析；設備告警列表（文字匯出檔）依表頭時區與提示字元補上時間與設備。取出 timestamp、host、severity、message、error code |
 | 分類 | 來源嚴重度對應為 INFO、WARNING、ERROR、CRITICAL；`config/rules.yaml` 的事件規則只會把嚴重度往上調 |
 | 去重聚合 | 同一 host、同一小區、同一無線單元或載波、同一錯誤（錯誤碼，無錯誤碼時用規則編號或訊息特徵），自首筆起算 300 秒內只產生一筆事件 |
 | 優先序 | 分數＝嚴重度＋頻率＋影響範圍，三個組成都保留在輸出中 |
@@ -131,6 +131,7 @@ src/lac/outputs.py       CSV、JSON、HTML
 src/lac/store.py         SQLite 與 PostgreSQL
 src/lac/migrate.py       資料庫搬遷與核對
 scripts/backup_drill.sh  備份與還原演練
+src/lac/alarm_listing.py 設備告警列表解析
 src/lac/evidence.py      證據包與回答行號核對
 src/lac/bridge.py        OSS Alarm Intelligence 匯出與送出
 src/lac/llm.py           選用的 Ollama 改寫
@@ -165,7 +166,7 @@ docs/                    設計細節、評測紀錄、測試與驗證紀錄
 
 ## Features｜功能
 
-- 解析三類 log 來源、四種格式：syslog、網路設備 log、應用程式文字 log、應用程式 JSON log。
+- 解析四類 log 來源、五種格式：syslog、網路設備 log、應用程式文字 log、應用程式 JSON log、設備告警列表。
 - 四級嚴重度分類：INFO、WARNING、ERROR、CRITICAL。
 - 告警去重與聚合：同一設備、同一小區、同一無線單元、同一錯誤 300 秒內只產生一筆事件，保留次數與首末時間。
 - 優先序計分與 P1–P4 分級，計分組成可檢視。
@@ -328,14 +329,16 @@ pytest --cov=lac --cov-report=term-missing         # 覆蓋率
 pytest --html=out/pytest-report.html --self-contained-html   # HTML 測試報告
 ```
 
-### 目前結果（v1.1.0a14，共 234 個案例）
+### 目前結果（v1.1.0a15，共 247 個案例）
 
 | 環境 | 通過 | 略過 | 失敗 |
 |---|---:|---:|---:|
-| 建置環境（Linux，Python 3.11、3.12、3.13，含 PostgreSQL 16 與平台 repo） | 234 | 0 | 0 |
+| 建置環境（Linux，Python 3.11、3.12、3.13，含 PostgreSQL 16 與平台 repo） | 247 | 0 | 0 |
 | 使用者環境（Windows，Node.js 22，含平台 repo；PostgreSQL 未啟用），v1.1.0a12 | 180 | 8 | 0 |
 | 使用者環境（Windows，Node.js 22，含平台 repo；PostgreSQL 未啟用），v1.1.0a14 | 226 | 8 | 0 |
-| GitHub Actions（Python 3.11、3.13，含 PostgreSQL 與平台 repo；Docker 工作另行通過） | 234 | 0 | 0 |
+| 使用者環境（Windows），v1.1.0a15 | 待確認 | 待確認 | 待確認 |
+| GitHub Actions（Python 3.11、3.13，含 PostgreSQL 與平台 repo；Docker 工作另行通過），v1.1.0a14 | 234 | 0 | 0 |
+| GitHub Actions，v1.1.0a15 | 待確認 | 待確認 | 待確認 |
 
 略過的項目需要額外環境，不影響其他測試：
 
@@ -360,8 +363,9 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 | `test_parsers.py` | 28 | 四種格式解析、嚴重度對應、無法解析的行、機敏值遮蔽 |
 | `test_pipeline.py` | 14 | 分類、去重時間窗邊界（299／300／301 秒）、優先序計分、規則檔檢查 |
 | `test_end_to_end.py` | 5 | 命令列完整流程、各輸出檔一致性、SQLite、輸出不含機敏值 |
-| `test_cells.py` | 50 | Ericsson、Nokia、Samsung、3GPP 與開放原始碼軟體的小區寫法、不同站點的相同編號、不同小區獨立、同小區去重、不誤認其他數字、既有判斷特徵不變 |
+| `test_cells.py` | 50 | 3GPP、設備商與開放原始碼軟體的小區寫法、不同站點的相同編號、不同小區獨立、同小區去重、不誤認其他數字、既有判斷特徵不變 |
 | `test_units.py` | 23 | RRU、RRH、RMOD 與載波各自獨立、同單元去重、不誤認溫度與電壓等數值 |
+| `test_alarm_listing.py` | 13 | 告警列表解析、嚴重度、表頭時區、設備名稱來源、重複匯出不累加、終端機顏色碼、其他內容仍列為無法解析 |
 | `test_evidence.py` | 17 | 根因切片、行號可回溯原始行、遮蔽與位址代號、格式跳脫、回答核對、命令列流程 |
 | `test_bridge.py` | 6 | 匯出合約、5000 筆與 2 MB 拆檔、平台合約測試 |
 | `test_push.py` | 30 | Token 傳送與檢查、HTTPS 限制、不跟隨重新導向、錯誤回報不含 Token、筆數核對、對平台實際程式的端對端測試 |
@@ -407,7 +411,7 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 
 | 指標 | 數值 |
 |---|---|
-| 支援的 log 格式 | 4 種（syslog、網路設備、應用程式文字、應用程式 JSON） |
+| 支援的 log 格式 | 5 種（syslog、網路設備、應用程式文字、應用程式 JSON、設備告警列表） |
 | 事件規則 | 11 條，涵蓋 8 個類別（傳輸、電力、硬體、小區、資料庫、資安、容量、組態變更） |
 | 解析成功 | 96 行中 94 行；其餘 2 行為刻意放入的損毀行，均列入報告 |
 | 去重效果 | 94 行聚合為 23 筆事件，需檢視的項目減少約 76% |
@@ -416,7 +420,7 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 | 平台匯入 | 正式網站：送出 16 筆，匯入 16 筆，0 筆錯誤（2026-12-26） |
 | 平台根因命中 | 4 條平台規則命中（R-TX-001、R-PWR-001、R-HW-001、R-CELL-001） |
 | 平台關聯 | 正式網站：TPE-A03 的 5 筆告警併為 1 個事件，根因候選為傳輸中斷，與本機結果一致 |
-| 破壞測試 | 15 項（單元不列入鍵值、事件編號不含單元、平台描述不含單元、不保留上層設備、不支援 Nokia 物件名稱、小區不列入鍵值、事件編號不含小區、平台描述不含小區、規則文字改名、去重時間窗改為 1 秒、切片不分種類、不核對行號、末行號不更新、取消連線字串遮蔽、證據包不遮蔽）均被測試攔下 |
+| 破壞測試 | 20 項（不移除終端機控制碼、忽略表頭時區、重複匯出累加次數、忽略提示字元、不同告警物件合併、單元不列入鍵值、事件編號不含單元、平台描述不含單元、不保留上層設備、不支援階層式物件名稱、小區不列入鍵值、事件編號不含小區、平台描述不含小區、規則文字改名、去重時間窗改為 1 秒、切片不分種類、不核對行號、末行號不更新、取消連線字串遮蔽、證據包不遮蔽）均被測試攔下 |
 | 機敏值 | 模擬 log 中 2 處機敏值，在 9 個輸出檔（含資料庫）中出現 0 次 |
 | 證據包 | 模擬大量連鎖錯誤：50,000 行整理為 85 行，注入的根因有列入，分析加輸出約 1.6 秒 |
 
@@ -444,9 +448,12 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 | 電信現場規則 | 電池供電、光訊號中斷、微波衰減、扇區停止服務、參數變更等寫法目前無規則（見電信現場題組），以評測資料以外的樣本撰寫 |
 | 人工判斷門檻 | 累積實際判斷紀錄後，檢討 20 筆、95% 等初始值是否合適 |
 | 儀表板顯示待人工處理清單 | 目前僅 HTML 報告與 CSV 提供 |
+| 告警列表的格式 | 實際指令與輸出格式以各企業的產品為準；格式不同時列入無法解析，需另行調整 |
+| 告警列表的其他形式 | 不含時間的列表與歷史紀錄尚未支援 |
+| 多檔案匯入 | 不同資料夾的同名檔案一次匯入時僅保留最後一個；同一筆告警跨檔案重複出現時次數會累加；連線失敗的設備不會另外提示。尚未處理，目前應分次匯入 |
 | 開放原始碼 log 格式 | 目前只取訊息文字評測；完整 log 行的解析尚未支援，可用 Open5GS 實際執行產生的 log 驗證 |
 | 小區編號寫法 | `cell_id_patterns` 依公開文件撰寫，尚未以真實 log 驗證；扇區（sector）未獨立，因磁碟訊息也使用該字 |
-| 無線單元的寫法 | 支援 Ericsson 物件名稱、Nokia `RMOD` 與 RRU／RRH 文字；其他廠牌的架構尚未確認，於 `unit_id_patterns` 新增 |
+| 無線單元的寫法 | 支援 3GPP 物件名稱、`RMOD` 與 RRU／RRH 文字；其他寫法於 `unit_id_patterns` 新增 |
 | 其他硬體物件 | 天線、光纖鏈路、電源模組等不同物件目前仍會併為同一事件，需先確認哪些應視為獨立 |
 | 人工判斷筆數的計算 | 不同小區各計一筆，單一故障影響多個小區時筆數會較快累積；取得實際紀錄後檢討門檻 |
 | 同步類規則 | v1.1.0a7 新增「同步」類別，目前無規則 |
@@ -459,7 +466,7 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 | 規則維護介面 | 提供規則檔的檢查與試跑畫面，降低新增規則的門檻 |
 | 測試用戶端套件 | `starlette.testclient` 已提示 `httpx` 將由 `httpx2` 取代，待相依套件穩定後更換 |
 | Ollama 改寫說明的評估 | 建立固定案例集，比對改寫說明與規則式說明的正確性，再決定是否預設啟用 |
-| 覆蓋率門檻 | v1.1.0a14 於建置環境與 CI 皆量得 93%，尚未在 CI 設定最低門檻 |
+| 覆蓋率門檻 | v1.1.0a15 於建置環境量得 94%，尚未在 CI 設定最低門檻 |
 
 ## 資料來源
 
