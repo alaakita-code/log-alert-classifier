@@ -1,9 +1,17 @@
 # 分類、去重與優先序規則（單一來源）。修改後執行 pytest 確認。
 version: 1
 
-dedup_window_seconds: 300          # 同一設備、同一錯誤在此秒數內只產生一筆事件
+dedup_window_seconds: 300          # 同一設備、同一小區、同一錯誤在此秒數內只產生一筆事件
 default_utc_offset: "+08:00"       # log 時間未帶時區時採用
 site_id_pattern: '^([A-Z]{3}-[A-Z]\d{2})'   # 由 host 取出站點代碼；不符合時以 host 本身為站點
+
+# 由訊息取出小區編號；不同小區各自獨立，不併為同一事件。由上而下，第一條有符合者生效，不分大小寫。
+# 不含 sector：磁碟訊息也使用該字，會使同一硬碟故障無法去重。
+cell_id_patterns:
+  - '(?:EUtranCell(?:FDD|TDD)|NRCell(?:DU|CU)|UtranCell)\s*=\s*([\w-]+)'
+  - '(?:\bcell|小區)(?:[\s_-]?id)?[\s=:#(\["-]*(?!(?:S1|X2|N[1-6]|[2-5]G)\b)(?!\d+(?:\.\d+)?\s*(?:%|dBm?\b|ms\b|s\b|[kMG]bps\b|UEs?\b|users?\b))((?=[\w-]*\d)[\w-]+)'
+  - '\b(?:NCI|ECI|NCGI|ECGI|CGI)\s*[=:]\s*([\w-]+)'
+  - '\bPCI\s*[=:#]?\s*(\d{1,4})\b(?![:.])'
 
 severity_score: {CRITICAL: 100, ERROR: 60, WARNING: 30, INFO: 5}
 frequency_score_cap: 30            # 頻率分數上限，計算式為 10 × log2(次數)

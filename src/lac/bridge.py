@@ -47,6 +47,8 @@ def build_rows(events: list[dict], cfg: dict) -> tuple[list[dict], int]:
             skipped += 1
             continue
         parts = [ev["canonical"] or ev["sample_message"][:120], ev["host"]]
+        if ev.get("cell_id"):        # 舊版儲存的事件沒有此欄位
+            parts.append(f"cell {ev['cell_id']}")
         if ev["error_code"]:
             parts.append(ev["error_code"])
         parts.append(f"x{ev['count']}")

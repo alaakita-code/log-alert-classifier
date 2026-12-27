@@ -31,9 +31,15 @@ RE_KV_HOST = re.compile(r"\bhost=([\w.\-]+)")
 RE_KV_CODE = re.compile(r"\b(?:code|errno|error_code)=([\w.\-]+)")
 RE_GENERIC_CODE = re.compile(r"\b([A-Z]{2,}[-_]\d{3,})\b")
 
-# 機敏值遮蔽：password=、token=、secret=、api_key=、Authorization: Bearer
+# 機敏值遮蔽：password=、access_token=、client_secret=、"api_key": "…"、Authorization: Bearer、連線字串密碼、已知金鑰格式
 RE_SECRET_KV = re.compile(
-    r"(?i)\b(password|passwd|pwd|token|secret|api[_-]?key|access[_-]?key|community)(\s*[=:]\s*)(\"[^\"]*\"|\S+)"
+    r"(?i)((?:password|passwd|pwd|token|secret(?:[_-]?key)?|api[_-]?key|access[_-]?key|community)[\"']?)"
+    r"(\s*[=:]\s*)(\"(?:\\.|[^\"\\])*\"|'[^']*'|\S+)"
+)
+RE_URL_PASSWORD = re.compile(r"(://[^\s:/@]*:)[^\s@/]+(?=@)")
+RE_KNOWN_KEY = re.compile(
+    r"\b(?:sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[A-Z0-9]{16}|AIza[\w-]{30,}"
+    r"|eyJ[\w-]+\.[\w-]+\.[\w-]+)"
 )
 RE_BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=\-]{6,}")
 MASK = "****"
@@ -57,6 +63,8 @@ def clean(text: str) -> str:
 def redact(text: str) -> str:
     """遮蔽訊息中的密碼、token 與金鑰值。"""
     text = RE_SECRET_KV.sub(lambda m: m.group(1) + m.group(2) + MASK, text)
+    text = RE_URL_PASSWORD.sub(lambda m: m.group(1) + MASK, text)
+    text = RE_KNOWN_KEY.sub(MASK, text)
     return RE_BEARER.sub(lambda m: m.group(1) + " " + MASK, text)
 
 
@@ -151,7 +159,10 @@ def parse_line(line: str, year: int, tz: timezone) -> dict | None:
             word = str(obj.get("level") or obj.get("severity") or "").upper()
             level = WORD_LEVEL.get(word) or level_from_message(msg)
             code = str(obj.get("code") or obj.get("error_code") or "") or _find_code(msg)
-            return _record(dt, host, "app_json", level, code, msg, raw)
+            rec = _record(dt, host, "app_json", level, code, msg, raw)
+            cell = next((obj[k] for k in ("cell_id", "cellId", "cell") if obj.get(k) is not None), "")
+            rec["cell_id"] = redact(clean(str(cell))).strip() if isinstance(cell, (str, int)) else ""
+            return rec
         return None
 
     m = RE_NET.match(text)

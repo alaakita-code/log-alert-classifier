@@ -179,3 +179,17 @@ def test_log_to_platform_incidents_end_to_end(platform, tmp_path, monkeypatch, c
     assert len(alarms) == exported and all(alarm["incident_id"] for alarm in alarms)
     incidents = [i for i in query(platform, "/api/incidents")["incidents"] if i["site_id"] == "TPE-A03"]
     assert [(i["alarm_count"], i["root_cause_rule_id"]) for i in incidents] == [(5, "R-TX-001")]
+
+
+def test_two_cells_reach_platform_as_separate_alarms(platform, tmp_path, monkeypatch, capsys):
+    """同一設備、同一秒的兩個小區告警，平台須各自收下，不可視為重複。"""
+    log, out = tmp_path / "ran.log", tmp_path / "out"
+    line = "2026-01-05 08:00:00 ERROR [ran] host=TPE-A03-GNB01 Cell {} offline\n"
+    log.write_text(line.format(1) + line.format(2) + line.format(1), encoding="utf-8")
+    assert main(["analyze", str(log), "--out", str(out)]) == 0
+    monkeypatch.setenv(bridge.TOKEN_ENV, TOKEN)
+    assert main(["push", "--url", platform + "/api/alarms/import", "--file", str(out / "alarm_export_001.csv")]) == 0
+    assert "送出 2 筆：匯入 2，重複略過 0，格式不符 0" in capsys.readouterr().out
+    assert len(query(platform, "/api/alarms?limit=500")["alarms"]) == 2
+    incidents = query(platform, "/api/incidents")["incidents"]
+    assert [(i["site_id"], i["alarm_count"]) for i in incidents] == [("TPE-A03", 2)]

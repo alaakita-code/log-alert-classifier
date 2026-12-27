@@ -23,7 +23,7 @@ def test_samples_are_deterministic(tmp_path):
 def test_cli_produces_all_outputs(tmp_path):
     out = run_cli(tmp_path)
     for name in ("events.csv", "events.json", "report.html", "lac.db",
-                 "alarm_export_001.csv", "alarm_export_manifest.json"):
+                 "alarm_export_001.csv", "alarm_export_manifest.json", "evidence.md", "evidence.json"):
         assert (out / name).stat().st_size > 0, name
 
     data = json.loads((out / "events.json").read_text(encoding="utf-8"))
