@@ -13,10 +13,10 @@ FORMS = [
     "radio link lost cell {}", "Cell {} offline, S1 link down", "code=RAN-3001 setup rejected cell_id={}",
     "interference high PCI={}", "NRCellDU=TPEA03{} disabled", "EUtranCellFDD=A{} disabled", "小區 {} 無話務",
     "traffic zero cellId: {}", "handover failed NCI=88{}", "release cause 5 on cell #{}",
-    # Nokia
+    # 階層式物件名稱
     "MRBTS-9876/LNBTS-9876/LNCEL-{} CELL FAULTY", "MRBTS-9876/NRBTS-9876/NRCELL-{} CELL FAULTY",
     "RNC-1010/WBTS-100/WCEL-{} CELL FAULTY", "BSC-1234/BCF-100/BTS-10{} CELL FAULTY",
-    # Samsung、Amarisoft、srsRAN 與 3GPP 欄位
+    # 欄位式寫法、開放原始碼軟體與 3GPP 欄位
     "CELL_NUM={} out of service", "n_id_cell: {} rejected", "slot late pci=50{}:", "cellLocalId={} fault",
     "nRCellDUId={} fault", "NR Cell Identity: {} fault", "physCellId={} fault", "nRPCI={} fault",
 ]

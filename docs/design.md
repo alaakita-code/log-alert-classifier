@@ -28,13 +28,28 @@
 
 任一批失敗時保留規則結果並列出錯誤，其他批次照常處理。訊息本文若含主機名稱或人名，不在自動遮蔽範圍；Gemini 免費方案的內容會用於改善其產品，真實環境的 log 不應以免費方案送出。
 
+## 設備告警列表
+
+告警行沒有設備名稱與時區，由 `alarm_listing.Session` 依前文補上。
+
+| 項目 | 做法 |
+|---|---|
+| 設備 | 最近一次出現的連線訊息（`MeContext`、`ManagedElement`）或提示字元；都沒有時採用檔名，並去除開頭的日期時間 |
+| 時區 | 表頭 `(UTC)` 或 `(Local)`；Local 與未標示者採用 `default_utc_offset` |
+| 嚴重度 | `C` → CRITICAL、`M` → ERROR、`m` 與 `w` → WARNING，區分大小寫 |
+| 錯誤碼 | Specific Problem 欄位，作為訊息特徵 |
+| 獨立對象 | 優先採用小區與無線單元；皆無時採用告警物件，例如 `Slot=17` 與 `Slot=18` 各自一筆 |
+| 重複匯出 | 時間為告警發生時間；同一檔案內再次列出的同一筆不累加次數 |
+| 終端機控制碼 | 存檔可能含顏色與游標控制碼，解析前先移除；適用所有格式 |
+| 非告警行 | 框線、表頭、統計行與單一指令字略過；其他內容列入無法解析 |
+
 ## 小區獨立
 
 | 項目 | 做法 |
 |---|---|
 | 取得編號 | `cell_of()` 依 `config/rules.yaml` 的 `cell_id_patterns` 由訊息取出；JSON log 優先採用 `cell_id`、`cellId`、`cell` 欄位 |
 | 支援的寫法 | 見下表；其他寫法於 `config/rules.yaml` 新增，不需修改程式 |
-| 上層設備 | 訊息含 `MeContext` 或 Nokia 上層物件時一併保留，例如 `MRBTS-1/LNBTS-1/LNCEL-1`，不同站點的相同編號不會混淆 |
+| 上層設備 | 訊息含 `MeContext` 或階層式上層物件時一併保留，例如 `MRBTS-1/LNBTS-1/LNCEL-1`，不同站點的相同編號不會混淆 |
 | 去重鍵值 | host＋特徵＋小區；沒有小區的訊息與先前相同 |
 | 事件編號 | 有小區時納入計算，同一秒的不同小區不會重號；沒有小區的事件編號不變 |
 | 訊息特徵 | 不含小區，因此已核准的自動分類與既有判斷紀錄繼續適用 |
@@ -43,9 +58,9 @@
 
 | 來源 | 寫法 | 依據 |
 |---|---|---|
-| Ericsson、3GPP | `EUtranCellFDD=`、`EUtranCellTDD=`、`NRCellDU=`、`NRCellCU=`、`UtranCell=`、`cellLocalId`、`nRPCI` | 3GPP TS 28.541、TS 28.659 |
-| Nokia | `LNCEL-1`、`NRCELL-1`、`WCEL-1`、`BCF-100/BTS-101` | 公開的 NetAct 與 Single RAN 文件 |
-| Samsung | `CELL_NUM` | 公開的 LTE eNB 指令說明 |
+| 3GPP 物件名稱 | `EUtranCellFDD=`、`EUtranCellTDD=`、`NRCellDU=`、`NRCellCU=`、`UtranCell=`、`cellLocalId`、`nRPCI` | 3GPP TS 28.541、TS 28.659 |
+| 階層式物件名稱 | `LNCEL-1`、`NRCELL-1`、`WCEL-1`、`BCF-100/BTS-101` | 公開文件 |
+| 欄位式寫法 | `CELL_NUM` | 公開文件 |
 | srsRAN、Amarisoft | `pci=501`、`cell_id`、`n_id_cell` | 專案文件與公開 log |
 | 一般文字 | `cell 1`、`小區 1` | — |
 
