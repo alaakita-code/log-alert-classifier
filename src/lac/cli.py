@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from . import ADVISORY_NOTICE, bridge, classifier, evaluate, evidence, llm, migrate, outputs, review, store
-from .pipeline import DEFAULT_RULES, load_rules
+from .pipeline import DEFAULT_RULES, load_rules, location_text
 from .samples import write_samples
 from .service import analyze_texts
 
@@ -59,7 +59,7 @@ def cmd_analyze(args) -> int:
     print("各優先級事件數：" + json.dumps(stats["events_by_priority"], ensure_ascii=False))
     for ev in result["events"][: args.top]:
         print(f"  {ev['rank']:>2}. {ev['priority']} {ev['level']:<8} 分數 {ev['priority_score']:>3} "
-              f"x{ev['count']:<3} {ev['host']} {'小區 ' + ev['cell_id'] + ' ' if ev['cell_id'] else ''}{ev['canonical'] or ev['sample_message'][:50]}")
+              f"x{ev['count']:<3} {ev['host']} {(location_text(ev) + ' ').lstrip()}{ev['canonical'] or ev['sample_message'][:50]}")
     if manifest:
         print(f"平台匯入檔：{manifest['exported_rows']} 筆，{len(manifest['files'])} 個檔案，"
               f"低於 {manifest['min_level']} 而略過 {manifest['skipped_below_min_level']} 筆")

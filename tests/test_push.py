@@ -181,10 +181,11 @@ def test_log_to_platform_incidents_end_to_end(platform, tmp_path, monkeypatch, c
     assert [(i["alarm_count"], i["root_cause_rule_id"]) for i in incidents] == [(5, "R-TX-001")]
 
 
-def test_two_cells_reach_platform_as_separate_alarms(platform, tmp_path, monkeypatch, capsys):
-    """同一設備、同一秒的兩個小區告警，平台須各自收下，不可視為重複。"""
+@pytest.mark.parametrize("message", ["Cell {} offline", "RRU-{} hardware fault", "SectorCarrier={} hardware fault"])
+def test_two_parts_reach_platform_as_separate_alarms(platform, tmp_path, monkeypatch, capsys, message):
+    """同一設備、同一秒的兩個小區、無線單元或載波告警，平台須各自收下，不可視為重複。"""
     log, out = tmp_path / "ran.log", tmp_path / "out"
-    line = "2026-01-05 08:00:00 ERROR [ran] host=TPE-A03-GNB01 Cell {} offline\n"
+    line = "2026-01-05 08:00:00 ERROR [ran] host=TPE-A03-GNB01 " + message + "\n"
     log.write_text(line.format(1) + line.format(2) + line.format(1), encoding="utf-8")
     assert main(["analyze", str(log), "--out", str(out)]) == 0
     monkeypatch.setenv(bridge.TOKEN_ENV, TOKEN)

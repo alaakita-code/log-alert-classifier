@@ -51,6 +51,19 @@
 
 以上依公開文件撰寫，實際告警的文字可能不同。
 
+## 無線單元與載波獨立
+
+同一設備上的不同 RRU 屬不同硬體，更換對象不同；不同載波亦各自記錄。做法與小區相同：`unit_of()` 依 `unit_id_patterns` 取出，列入去重鍵值、事件編號與平台描述，不列入訊息特徵。
+
+| 寫法 | 記錄為 |
+|---|---|
+| `FieldReplaceableUnit=RRU-1`、`RRU 1`、`RRU_ID=1` | `RRU-1` |
+| `RRH#1` | `RRH-1` |
+| `MRBTS-9876/EQM-1/RMOD-1` | `MRBTS-9876/EQM-1/RMOD-1` |
+| `SectorCarrier=1`、`NRSectorCarrier=1` | `SECTORCARRIER-1`、`NRSECTORCARRIER-1` |
+
+訊息同時含小區與單元時兩者都保留，例如「小區 1 RRU-2」。數字後接溫度、電壓、百分比等單位時不視為單元編號。
+
 ## 證據包
 
 | 步驟 | 函式 | 做法 |

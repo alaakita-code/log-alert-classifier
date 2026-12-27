@@ -74,7 +74,7 @@ def build(result: dict, sources: dict[str, str], context: int = CONTEXT_LINES,
     timeline = [{
         "first_ref": e["first_ref"], "last_ref": e["last_ref"], "first_seen": e["first_seen"],
         "count": e["count"], "level": e["level"], "priority": e["priority"],
-        "host": show(e["host"]), "cell": show(e["cell_id"]), "message": show(f"{e['error_code']} {e['sample_message']}".strip()),
+        "host": show(e["host"]), "cell": show(e["cell_id"]), "unit": show(e["unit_id"]), "message": show(f"{e['error_code']} {e['sample_message']}".strip()),
     } for e in sorted(listed.values(), key=_time_order)]
 
     lines = {name: text.splitlines() for name, text in sources.items()}
@@ -104,9 +104,9 @@ def to_markdown(data: dict) -> str:
            f"來源：{'、'.join(data['sources'])}；共 {data['total_lines']} 行。",
            f"未列出的警告以上事件：{data['omitted_events']} 筆。", "",
            "## 時間軸（依首次出現排序）", "",
-           "| 首次 | 最後 | 時間 | 次數 | 等級 | 優先級 | 設備 | 小區 | 訊息 |", "|---|---|---|---:|---|---|---|---|---|"]
+           "| 首次 | 最後 | 時間 | 次數 | 等級 | 優先級 | 設備 | 小區 | 單元 | 訊息 |", "|---|---|---|---|---:|---|---|---|---|---|"]
     out += [f"| {_cell(e['first_ref'])} | {_cell(e['last_ref'])} | {e['first_seen']} | {e['count']} | {e['level']} "
-            f"| {e['priority']} | {_cell(e['host'])} | {_cell(e['cell'])} | {_cell(e['message'])} |" for e in data["timeline"]]
+            f"| {e['priority']} | {_cell(e['host'])} | {_cell(e['cell'])} | {_cell(e['unit'])} | {_cell(e['message'])} |" for e in data["timeline"]]
     out += ["", "## 最早錯誤的前後文", ""]
     if not data["slices"]:
         out.append("沒有 ERROR 以上的事件。")

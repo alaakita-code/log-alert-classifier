@@ -102,13 +102,14 @@ def test_cell_is_visible_in_outputs(cfg):
     assert "小區 7 出現" in result["events"][0]["summary"]
     assert outputs.events_frame(result["events"])["cell_id"].tolist() == ["7"]
     sources = {"a.log": "2026-01-05 08:00:00 ERROR [ran] host=TPE-A03-GNB01 Cell 7 offline"}
-    assert "| TPE-A03-GNB01 | 7 | Cell 7 offline |" in evidence.to_markdown(evidence.build(result, sources))
+    assert "| TPE-A03-GNB01 | 7 |  | Cell 7 offline |" in evidence.to_markdown(evidence.build(result, sources))
 
 
-def test_rules_without_cell_patterns_are_rejected(tmp_path):
+@pytest.mark.parametrize("key", ["cell_id_patterns", "unit_id_patterns"])
+def test_rules_without_id_patterns_are_rejected(tmp_path, key):
     rules = yaml.safe_load(DEFAULT_RULES.read_text(encoding="utf-8"))
-    del rules["cell_id_patterns"]
+    del rules[key]
     path = tmp_path / "rules.yaml"
     path.write_text(yaml.safe_dump(rules, allow_unicode=True), encoding="utf-8")
-    with pytest.raises(ValueError, match="cell_id_patterns"):
+    with pytest.raises(ValueError, match=key):
         load_rules(path)
