@@ -335,7 +335,7 @@ pytest --html=out/pytest-report.html --self-contained-html   # HTML 測試報告
 | 建置環境（Linux，Python 3.11、3.12、3.13，含 PostgreSQL 16 與平台 repo） | 208 | 0 | 0 |
 | 使用者環境（Windows，Node.js 22，含平台 repo；PostgreSQL 未啟用），v1.1.0a12 | 180 | 8 | 0 |
 | 使用者環境（Windows），v1.1.0a13 | 待確認 | 待確認 | 待確認 |
-| GitHub Actions（Python 3.11、3.13、Docker） | 待確認 | 待確認 | 待確認 |
+| GitHub Actions（Python 3.11、3.13，含 PostgreSQL 與平台 repo；Docker 工作另行通過） | 208 | 0 | 0 |
 
 略過的項目需要額外環境，不影響其他測試：
 
@@ -457,7 +457,7 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 | 規則維護介面 | 提供規則檔的檢查與試跑畫面，降低新增規則的門檻 |
 | 測試用戶端套件 | `starlette.testclient` 已提示 `httpx` 將由 `httpx2` 取代，待相依套件穩定後更換 |
 | Ollama 改寫說明的評估 | 建立固定案例集，比對改寫說明與規則式說明的正確性，再決定是否預設啟用 |
-| 覆蓋率門檻 | v1.1.0a13 於建置環境量得 93%；待 CI 取得數值後設定最低門檻 |
+| 覆蓋率門檻 | v1.1.0a13 於建置環境與 CI 皆量得 93%，尚未在 CI 設定最低門檻 |
 
 ## 資料來源
 
