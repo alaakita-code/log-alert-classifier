@@ -9,3 +9,6 @@ out/
 !.env.example
 backups/
 review/
+_records/
+STATE.md
+journal*

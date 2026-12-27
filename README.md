@@ -356,8 +356,6 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 | Ollama 改寫說明 | 未以實際模型執行 |
 | Python 3.12、儀表板手機寬度、覆蓋率數值 | 待確認 |
 
-各版本結果與完整驗證狀態見 [docs/history.md](docs/history.md)。
-
 ## CI/CD
 
 工作流程檔：`.github/workflows/ci.yml`，於推送到 `main` 與每個 pull request 時執行。
@@ -431,8 +429,6 @@ OSS_ALARM_REPO=../oss-alarm-intelligence pytest tests/test_bridge.py tests/test_
 | 測試用戶端套件 | `starlette.testclient` 已提示 `httpx` 將由 `httpx2` 取代，待相依套件穩定後更換 |
 | Ollama 改寫說明的評估 | 建立固定案例集，比對改寫說明與規則式說明的正確性，再決定是否預設啟用 |
 | 覆蓋率門檻 | 取得首次覆蓋率數值後，在 CI 設定最低門檻 |
-
-已完成的項目與原始規劃的差異見 [docs/history.md](docs/history.md)。
 
 ## 資料來源
 
